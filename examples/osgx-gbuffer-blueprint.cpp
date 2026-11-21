@@ -46,6 +46,7 @@
 
 #include "osgx-example.hpp"
 
+#include "osgx/Callbacks.hpp"
 #include "osgx/Core.hpp"
 #include "osgx/GBuffer.hpp"
 #include "osgx/gltf/Environment.hpp"
@@ -135,22 +136,14 @@ osg::ref_ptr<osg::Node> buildShapeNode(const std::string& name) {
 	return geode;
 }
 
-// Refreshes the lighting pass's view-matrix uniforms every frame (same requirement as
-// osgx-gbuffer-comic.cpp's own UpdateLightingPassCallback) and pushes the current simulation time
-// into `time`, which the shader's scanBand() uses to animate the scan plane - no other per-frame
-// state is needed for this style (no SSAO projection, unlike comic's variant of this class).
-class UpdateLightingPassCallback: public osg::Camera::DrawCallback {
+// Pushes the current simulation time into `time`, which the shader's scanBand() uses to animate
+// the scan plane.
+class UpdateTimeCallback: public osg::Camera::DrawCallback {
 public:
-	UpdateLightingPassCallback(
-		osgx::PBRLightingPass* scene,
-		osg::Camera* mainCamera,
-		osg::Uniform* timeUniform
-	):
-		_scene(scene), _mainCamera(mainCamera), _timeUniform(timeUniform) {}
+	UpdateTimeCallback(osg::Uniform* timeUniform):
+		_timeUniform(timeUniform) {}
 
 	void operator()(osg::RenderInfo& renderInfo) const override {
-		_scene->update(_mainCamera.get());
-
 		if(_timeUniform.valid()) {
 			const auto* frameStamp = renderInfo.getState()->getFrameStamp();
 
@@ -159,8 +152,6 @@ public:
 	}
 
 private:
-	osgx::PBRLightingPass* _scene;
-	osg::observer_ptr<osg::Camera> _mainCamera;
 	osg::observer_ptr<osg::Uniform> _timeUniform;
 };
 
@@ -259,10 +250,10 @@ void main() {
 	if(dot(gb.normal, gb.normal) < 0.0001) discard;
 
 	vec3 N_view_n = normalize(gb.normal);
-	mat3 invView = transpose(mat3(osgx_mainViewMatrix));
+	mat3 invView = transpose(mat3(osgx_gbufferViewMatrix));
 	vec3 N = invView * N_view_n;
 	vec3 V = normalize(invView * normalize(-gb.position));
-	vec3 worldPos = (osgx_mainViewMatrixInverse * vec4(gb.position, 1.0)).xyz;
+	vec3 worldPos = (osgx_gbufferViewMatrixInverse * vec4(gb.position, 1.0)).xyz;
 
 	float fresnel = pow(1.0 - max(dot(N, V), 0.0), fresnelPower);
 	float edge = detectEdge(vUV, N_view_n, gb.position.z);
@@ -446,7 +437,7 @@ int main(int argc, char** argv) {
 	}};
 
 	// No environment: this style never samples IBL (see the file-level comment).
-	auto lighting = osgx::PBRLightingPass::create(gbuffer, viewer.getCamera(), lightingOptions);
+	auto lighting = osgx::PBRLightingPass::create(gbuffer, lightingOptions);
 
 	if(!lighting.valid()) {
 		std::cerr << "Failed to build the lighting pass" << std::endl;
@@ -510,11 +501,8 @@ int main(int argc, char** argv) {
 	auto root = osgx::make_ref<osg::Group>();
 
 	// gbuffer.gbuffer.camera is the FIRST PRE_RENDER camera in this scene graph (added before
-	// lighting.node below) - see osgx-gbuffer-comic.cpp's own UpdateLightingPassCallback comment
-	// (and PBRLightingPass::create()'s) for why the update() call has to land here.
-	gbuffer.gbuffer.camera->setPreDrawCallback(
-		new UpdateLightingPassCallback(&lighting, viewer.getCamera(), timeUniform)
-	);
+	// lighting.node below), so `time` is set before the lighting pass draws.
+	gbuffer.gbuffer.camera->setPreDrawCallback(new UpdateTimeCallback(timeUniform));
 
 	root->addChild(gbuffer.gbuffer.camera);
 	root->addChild(lighting.node);
@@ -522,6 +510,14 @@ int main(int argc, char** argv) {
 	viewer.setSceneData(root);
 	viewer.setCameraManipulator(new osgGA::TrackballManipulator());
 	viewer.addEventHandler(new osgViewer::StatsHandler());
+
+	// The G-buffer follows the window.
+	auto resizeHandler = osgx::make_ref<osgx::ResizeHandler>();
+
+	resizeHandler->add(gbuffer);
+
+	viewer.addEventHandler(resizeHandler.get());
+
 	// Near-black navy, not pure black - keeps the dark background from crushing to nothing
 	// against the cyan glow, same "deep blue-black" the moodboard's own blueprint panel uses.
 	viewer.getCamera()->setClearColor(osg::Vec4f(3.0f / 255.0f, 6.0f / 255.0f, 12.0f / 255.0f, 1.0f));

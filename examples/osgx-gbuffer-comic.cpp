@@ -112,6 +112,7 @@
 
 #include "osgx-example.hpp"
 
+#include "osgx/Callbacks.hpp"
 #include "osgx/Core.hpp"
 #include "osgx/GBuffer.hpp"
 #include "osgx/SSAO.hpp"
@@ -157,23 +158,6 @@ std::filesystem::path findModelFile(std::string_view filename) {
 		requested.stem().string(), {"glTF-Sample-Assets/Models/{}/glTF/{}.gltf"}
 	);
 }
-
-// Refreshes the lighting pass's view-matrix uniforms every frame - same requirement as
-// osgx-gbuffer.cpp's own UpdateLightingPassCallback, just as a lambda-driven NodeCallback here
-// since there's no shadow camera in this scratchpad to hang it off of as a preDrawCallback.
-class UpdateLightingPassCallback: public osg::Camera::DrawCallback {
-public:
-	UpdateLightingPassCallback(osgx::PBRLightingPass* scene, osg::Camera* mainCamera):
-		_scene(scene), _mainCamera(mainCamera) {}
-
-	void operator()(osg::RenderInfo&) const override {
-		_scene->update(_mainCamera.get());
-	}
-
-private:
-	osgx::PBRLightingPass* _scene;
-	osg::observer_ptr<osg::Camera> _mainCamera;
-};
 
 // The osgx::Hook::DeferredLighting override itself. Requires nothing but the G-buffer contract --
 // no LightSet, no ShadowMap, no IBL environment - see the file-level comment above.
@@ -413,7 +397,7 @@ void main() {
 	if(dot(gb.normal, gb.normal) < 0.0001) discard;
 
 	vec3 N_view_n = normalize(gb.normal);
-	mat3 invView = transpose(mat3(osgx_mainViewMatrix));
+	mat3 invView = transpose(mat3(osgx_gbufferViewMatrix));
 	vec3 N = invView * N_view_n;
 	vec3 V = normalize(invView * normalize(-gb.position));
 
@@ -443,7 +427,7 @@ void main() {
 	// the worst stretching a single fixed plane would cause on faces nearly perpendicular to it
 	// (e.g. the helmet's curved dome, mostly Z-facing, would smear badly under a pure XZ or YZ
 	// projection).
-	vec3 worldPos = (osgx_mainViewMatrixInverse * vec4(gb.position, 1.0)).xyz;
+	vec3 worldPos = (osgx_gbufferViewMatrixInverse * vec4(gb.position, 1.0)).xyz;
 	vec3 absN = abs(N);
 	vec2 hatchCoord = (absN.z >= absN.x && absN.z >= absN.y)
 		? worldPos.xy
@@ -720,13 +704,13 @@ int main(int argc, char** argv) {
 			// GET_GBUFFER` above into real GLSL - passing raw, un-expanded source straight to
 			// osg::Shader() leaves the literal `#pragma` line in place, which the driver then
 			// chokes on (and every symbol the pragma was supposed to declare - gb,
-			// osgx_mainViewMatrix, fragColor - comes back "undefined").
+			// osgx_gbufferViewMatrix, fragColor - comes back "undefined").
 			osgx::resolveShaderLibs(CUSTOM_DEFERRED_LIGHTING_FRAGMENT_SHADER)
 		)
 	}};
 
 	// No environment: this style never samples IBL (see the file-level comment).
-	auto lighting = osgx::PBRLightingPass::create(gbuffer, viewer.getCamera(), lightingOptions);
+	auto lighting = osgx::PBRLightingPass::create(gbuffer, lightingOptions);
 
 	if(!lighting.valid()) {
 		std::cerr << "Failed to build the lighting pass" << std::endl;
@@ -737,7 +721,7 @@ int main(int argc, char** argv) {
 	// hatchFrequency/hatchThickness/hatchDarken/aoMask/sunDirection all live on the lighting pass's
 	// own StateSet - that's where CUSTOM_DEFERRED_LIGHTING_FRAGMENT_SHADER's `uniform`
 	// declarations expect to find them, same as any other uniform PBRLightingPass::create()
-	// itself wires up (osgx_mainViewMatrix, etc.). Kept as named pointers (not fire-and-forget) so
+	// itself binds (osgx_gbufferViewMatrix, etc.). Kept as named pointers (not fire-and-forget) so
 	// the ImGui section below can push live edits into the SAME osg::Uniform objects.
 	auto* lightingSS = dynamic_cast<osg::Camera*>(lighting.node.get())->getOrCreateStateSet();
 	auto* hatchEnabledUniform = new osg::Uniform("hatchEnabled", hatchEnabled);
@@ -783,14 +767,6 @@ int main(int argc, char** argv) {
 
 	auto root = osgx::make_ref<osg::Group>();
 
-	// gbuffer.gbuffer.camera is the FIRST PRE_RENDER camera in this scene graph (added before
-	// lighting.node below) - see UpdateLightingPassCallback's own comment (and
-	// PBRLightingPass::create()'s) for why the update() call has to land here, not on
-	// lighting.node's own preDrawCallback or as a post-frame() application call.
-	gbuffer.gbuffer.camera->setPreDrawCallback(
-		new UpdateLightingPassCallback(&lighting, viewer.getCamera())
-	);
-
 	// Add order matters: gbuffer.gbuffer.camera, ssao.rawCamera, and ssao.blurCamera are all
 	// PRE_RENDER at the same default order number (0), so OSG breaks the tie by scene-graph add
 	// order - ssao.rawCamera/blurCamera MUST come after gbuffer.gbuffer.camera (they read its
@@ -804,6 +780,15 @@ int main(int argc, char** argv) {
 	viewer.setSceneData(root);
 	viewer.setCameraManipulator(new osgGA::TrackballManipulator());
 	viewer.addEventHandler(new osgViewer::StatsHandler());
+
+	// The G-buffer and SSAO follow the window.
+	auto resizeHandler = osgx::make_ref<osgx::ResizeHandler>();
+
+	resizeHandler->add(gbuffer);
+	resizeHandler->add(ssao);
+
+	viewer.addEventHandler(resizeHandler.get());
+
 	// viewer.getCamera()->setClearColor(osg::Vec4f(25.0f / 255.0f, 50.0f / 255.0f, 75.0f / 255.0f, 1.0f));
 	viewer.getCamera()->setClearColor(osg::Vec4f(180.0f / 255.0f, 180.0f / 255.0f, 180.0f / 255.0f, 1.0f));
 

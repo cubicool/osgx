@@ -80,6 +80,8 @@ bool parseDataUri(const std::string& uri, DataUriPayload& out) {
 std::string extensionForMimeType(const std::string& mimeType) {
 	if(mimeType == "image/jpeg") return "jpg";
 	if(mimeType == "image/png") return "png";
+	// The MIME type MSFT_texture_dds and most exporters use for embedded DDS.
+	if(mimeType == "image/vnd-ms.dds") return "dds";
 
 	// Falls back to the substring after the last '/', close enough for osgDB::Registry to
 	// pick the right plugin by extension for less common MIME types (image/webp, image/ktx2).

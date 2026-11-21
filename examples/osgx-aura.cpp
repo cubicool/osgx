@@ -8,6 +8,7 @@
 // In either mode Aura itself remains exactly: mask -> dilate X -> dilate Y.
 
 #include "osgx/Aura.hpp"
+#include "osgx/Callbacks.hpp"
 #include "osgx/Core.hpp"
 #include "osgx/GBuffer.hpp"
 #include "osgx/IBL.hpp"
@@ -350,20 +351,16 @@ public:
 		osg::Uniform* objectScreenCenter,
 		osg::Uniform* objectScreenSize,
 		osg::Uniform* auraRadius,
-		Sizing* sizing,
-		int width,
-		int height
+		Sizing* sizing
 	):
 		_mainCamera(mainCamera),
 		_bounds(bounds),
 		_objectScreenCenter(objectScreenCenter),
 		_objectScreenSize(objectScreenSize),
 		_auraRadius(auraRadius),
-		_sizing(sizing),
-		_width(width),
-		_height(height) {}
+		_sizing(sizing) {}
 
-	void operator()(osg::RenderInfo&) const override {
+	void operator()(osg::RenderInfo& ri) const override {
 		if(!_mainCamera.valid() || !_bounds.valid()) return;
 
 		const osg::Matrixd modelViewProjection =
@@ -407,9 +404,11 @@ public:
 		_objectScreenSize->set(objectScreenSize);
 
 		if(_sizing && _sizing->automatic && _auraRadius.valid()) {
+			// The aura's radius is in the pixels of the camera this callback is installed on.
+			const osg::Viewport* viewport = ri.getCurrentCamera()->getViewport();
 			const float smallestExtentPixels = std::min(
-				objectScreenSize.x() * static_cast<float>(_width),
-				objectScreenSize.y() * static_cast<float>(_height)
+				objectScreenSize.x() * static_cast<float>(viewport->width()),
+				objectScreenSize.y() * static_cast<float>(viewport->height())
 			);
 			const auto radius = static_cast<int>(std::round(smallestExtentPixels * _sizing->relativeRadius));
 
@@ -424,8 +423,6 @@ private:
 	osg::observer_ptr<osg::Uniform> _objectScreenSize;
 	osg::observer_ptr<osg::Uniform> _auraRadius;
 	Sizing* _sizing;
-	int _width;
-	int _height;
 };
 
 }
@@ -471,8 +468,10 @@ int main(int argc, char** argv) {
 	selected->accept(boundsVisitor);
 	aura.selectionCamera->setPreDrawCallback(new UpdateAuraScreenBounds(
 		viewer.getCamera(), boundsVisitor.getBoundingBox(), objectScreenCenter, objectScreenSize,
-		aura.radius, &auraSizing, WIDTH, HEIGHT
+		aura.radius, &auraSizing
 	));
+
+	osgx::GBuffer gbuffer;
 
 	if(useGBuffer) {
 		selected->getOrCreateStateSet()->setAttributeAndModes(
@@ -485,7 +484,7 @@ int main(int argc, char** argv) {
 			osgx::GBuffer::AttachmentFormat::RGB16F,
 			osgx::GBuffer::AttachmentFormat::RGBA32F
 		};
-		auto gbuffer = osgx::GBuffer::create(selected, WIDTH, HEIGHT, formats);
+		gbuffer = osgx::GBuffer::create(selected, WIDTH, HEIGHT, formats);
 
 		if(!gbuffer.valid()) {
 			std::cerr << "Failed to create G-buffer" << std::endl;
@@ -524,6 +523,15 @@ int main(int argc, char** argv) {
 	}
 
 	viewer.setSceneData(root);
+
+	// The aura (and the G-buffer, in "gbuffer" mode) follow the window.
+	auto resizeHandler = osgx::make_ref<osgx::ResizeHandler>();
+
+	resizeHandler->add(aura);
+
+	if(gbuffer.valid()) resizeHandler->add(gbuffer);
+
+	viewer.addEventHandler(resizeHandler.get());
 
 #ifdef OSGX_IMGUI
 	viewer.setThreadingModel(osgViewer::Viewer::SingleThreaded);

@@ -100,6 +100,11 @@ void bind_gtao(py::module_& m) {
 			"Live uint uniform; 0 by default, frameNumber % 64 only with a temporal filter downstream."
 		)
 		.def("valid", &osgx::GTAO::valid, "True if every pass and output texture was built.")
+		.def(
+			"resize", &osgx::GTAO::resize, "width"_a, "height"_a,
+			"Resize every working/output texture, the viewport-size uniform and each pass's "
+			"dispatch size. The input textures are the caller's; resize their source too."
+		)
 		.def_property(
 			"quality",
 			&osgx::GTAO::getQuality,

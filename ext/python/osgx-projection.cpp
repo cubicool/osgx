@@ -44,6 +44,38 @@ void bind_projection(py::module_& m) {
 		)
 	;
 
+	py::class_<
+		osgx::ViewMatrixCallback,
+		osg::NodeCallback,
+		osg::ref_ptr<osgx::ViewMatrixCallback>
+	>(
+		m,
+		"ViewMatrixCallback",
+		"Records the view matrix a camera actually renders with into two mat4 uniforms, `name` "
+		"(world -> that camera's view space) and `name` + \"Inverse\", for a later pass that "
+		"reads view-space data the camera wrote (a G-buffer's normals/positions). Install it as "
+		"the producing camera's cullCallback and add view/viewInverse to the consuming pass's "
+		"StateSet. Captured during cull, so it always matches the frame being drawn. The "
+		"uniforms are shared: with several views culling the camera, the last cull wins."
+	)
+		.def(py::init<const std::string&>(), "name"_a="osgx_viewMatrix")
+		.def_property_readonly(
+			"view",
+			&osgx::ViewMatrixCallback::getView,
+			"The FLOAT_MAT4 view uniform."
+		)
+		.def_property_readonly(
+			"viewInverse",
+			&osgx::ViewMatrixCallback::getViewInverse,
+			"The FLOAT_MAT4 inverse-view uniform."
+		)
+		.def_property_readonly(
+			"viewMatrix",
+			&osgx::ViewMatrixCallback::getViewMatrix,
+			"The most recently captured view (identity until the first cull), for CPU-side use."
+		)
+	;
+
 	py::class_<osgx::Ray>(
 		m,
 		"Ray",

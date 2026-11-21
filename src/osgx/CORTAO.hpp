@@ -126,6 +126,11 @@ struct CORTAO {
 	void setFilterSymmetry(bool symmetry);
 	bool getFilterSymmetry() const;
 
+	// Resizes every working/output texture (including packedTexture's mip chain, whose level count
+	// follows the size) and each pass's dispatch size. The inputs are the caller's (e.g. a
+	// PBRGBuffer), so resize those too.
+	void resize(int width, int height);
+
 	// `normalTexture` must be view-space and `positionTexture` eye-space with background pixels
 	// left at 0 (PBRGBuffer's contract, same as SSAO::create()). `projectionMatrix` is the same
 	// caller-owned, draw-time-captured uniform SSAO::create() takes (an osgx::
@@ -156,6 +161,13 @@ struct CORTAO {
 		unsigned int directionResolution=24,
 		unsigned int radiusResolution=16
 	);
+
+private:
+	osg::ref_ptr<osg::Uniform> _mipCount;
+
+	// Everything size-dependent except texture sizes: packedTexture's mip count and the prepass's
+	// per-level image bindings, the mip-count uniform, and the prepass/main pass dispatch sizes.
+	void _setSize(int width, int height);
 };
 
 }

@@ -19,6 +19,7 @@ PYBIND11_MODULE(osgx, m) {
 	osgx_python::bind_pbotexture(m);
 	osgx_python::bind_callbacks(m);
 	osgx_python::bind_rtt(m);
+	osgx_python::bind_textureview(m);
 
 	// pbr/shadow/gbuffer/ibl/picking/cursor used to live in their own osgx::{foo}:: C++
 	// namespaces; those collapsed into plain osgx:: this week, so their bindings now go straight

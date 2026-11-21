@@ -35,6 +35,7 @@
 
 #include "osgx-example.hpp"
 
+#include "osgx/Callbacks.hpp"
 #include "osgx/Core.hpp"
 #include "osgx/GBuffer.hpp"
 #include "osgx/ImGui.hpp"
@@ -72,22 +73,6 @@ void attachFlatMaterial(osg::Geometry* geometry) {
 	material->setMetallic(0.0f);
 	geometry->getOrCreateStateSet()->setAttributeAndModes(material);
 }
-
-// PBRLightingPass owns the view-space G-buffer contract even when our DeferredLighting hook
-// supplies all visible shading. Refresh its matrices immediately before the G-buffer is drawn.
-class UpdateLightingPassCallback: public osg::Camera::DrawCallback {
-public:
-	UpdateLightingPassCallback(osgx::PBRLightingPass* scene, osg::Camera* camera):
-		_scene(scene), _camera(camera) {}
-
-	void operator()(osg::RenderInfo&) const override {
-		_scene->update(_camera.get());
-	}
-
-private:
-	osgx::PBRLightingPass* _scene;
-	osg::observer_ptr<osg::Camera> _camera;
-};
 
 constexpr const char EDGEWEAR_FRAGMENT_SHADER[] = R"GLSL(
 #version 460 core
@@ -190,7 +175,7 @@ void main() {
 
 	vec3 N = normalize(gb.normal);
 	vec2 texel = 1.0 / vec2(textureSize(gNormal, 0));
-	vec3 worldPosition = (inverse(osgx_mainViewMatrix) * vec4(gb.position, 1.0)).xyz;
+	vec3 worldPosition = (inverse(osgx_gbufferViewMatrix) * vec4(gb.position, 1.0)).xyz;
 	float broadWear = fbm(worldPosition * wearScale);
 	float cellularWear = cellularNoise(worldPosition * wearScale * 0.72);
 	float wearPattern = clamp(0.62 * broadWear + 0.38 * cellularWear, 0.0, 1.0);
@@ -259,7 +244,7 @@ void main() {
 
 	// A compact, intentionally non-PBR face treatment. The screen-space deposit is the subject of
 	// this example, so this avoids introducing IBL/material controls that would obscure the signal.
-	vec3 L = normalize(mat3(osgx_mainViewMatrix) * sunDirection);
+	vec3 L = normalize(mat3(osgx_gbufferViewMatrix) * sunDirection);
 	float NdotL = clamp(dot(N, L), 0.0, 1.0);
 	vec3 face = mix(faceShadowColor, faceLightColor, 0.22 + 0.78 * NdotL);
 	vec3 seam = mix(edgeColor, cornerColor, cornerField);
@@ -309,7 +294,7 @@ int main(int argc, char** argv) {
 		)
 	}};
 
-	auto lighting = osgx::PBRLightingPass::create(gbuffer, viewer.getCamera(), lightingOptions);
+	auto lighting = osgx::PBRLightingPass::create(gbuffer, lightingOptions);
 
 	if(!lighting.valid()) {
 		std::cerr << "Failed to build the edgewear lighting pass" << std::endl;
@@ -352,15 +337,20 @@ int main(int argc, char** argv) {
 
 	auto root = osgx::make_ref<osg::Group>();
 
-	gbuffer.gbuffer.camera->setPreDrawCallback(
-		new UpdateLightingPassCallback(&lighting, viewer.getCamera())
-	);
 	root->addChild(gbuffer.gbuffer.camera);
 	root->addChild(lighting.node);
 
 	viewer.setSceneData(root);
 	viewer.setCameraManipulator(new osgGA::TrackballManipulator());
 	viewer.addEventHandler(new osgViewer::StatsHandler());
+
+	// The G-buffer follows the window.
+	auto resizeHandler = osgx::make_ref<osgx::ResizeHandler>();
+
+	resizeHandler->add(gbuffer);
+
+	viewer.addEventHandler(resizeHandler.get());
+
 	viewer.getCamera()->setClearColor(osg::Vec4(0.012f, 0.012f, 0.018f, 1.0f));
 
 	std::cout

@@ -250,6 +250,19 @@ fovy/aspect reconstruction.
   neither the producing camera's `getProjectionMatrix()` nor the consuming pass's own
   `osg_ProjectionMatrix` is the matrix the depth was written with; the one `osg::State` holds
   right after the producing camera draws is.
+- `ViewMatrixCallback(name="osgx_viewMatrix")` — the view-matrix sibling of
+  `DepthProjectionCallback`: an `osg::NodeCallback` that records the view matrix a camera actually
+  renders with into `FLOAT_MAT4` uniforms `name` and `name + "Inverse"` (`getView()`/
+  `getViewInverse()`; `getViewMatrix()` is a thread-safe CPU copy), for a later pass that reads
+  view-space data the camera wrote. Install it as the producing camera's cull callback.
+  `CullVisitor::apply(Camera&)` pushes the camera's modelview before running its cull callback, so
+  the top of the modelview stack there is the camera's effective view (its own view combined, per
+  its reference frame, with the enclosing view and any transforms above it). The view is final
+  before cull starts, so a cull-time capture always matches the frame being drawn; the
+  projection is not (near/far is clamped during cull), which is why `DepthProjectionCallback`
+  captures at draw time instead. The uniforms are shared: with several views culling the camera
+  (stereo, slaves) the last cull wins. Under `DrawThreadPerContext` the consuming StateSet must
+  be `DYNAMIC`.
 - The `osgx::projection` shader-library catalog (a catalog tag, not a C++ namespace — see
   [Namespaces](#namespaces); registered by `osgx::Library`) has three entries:
   - `#pragma osgx::projection UNPROJECT` → `vec3 osgx_Unproject(vec2 ndc, float depth)`, matching
@@ -694,9 +707,9 @@ single-channel `GL_R8` result) plugs directly into `PBRLightingPass::Options::ao
 other consumer wanting a generic occlusion mask.
 
 - `SSAO::create(normalTexture, positionTexture, projectionMatrix, width, height, radius=0.5, bias=0.02)`
-  — `projectionMatrix` is a caller-owned uniform this pass reads every draw; keep it refreshed
-  from the same per-frame callback that updates `PBRLightingPass`'s own view-matrix uniforms
-  (see `PBRLightingPass::update()` below for why it must be a `PRE_RENDER` `preDrawCallback`).
+  — `projectionMatrix` is a caller-owned uniform this pass reads every draw, holding the
+  projection the G-buffer was drawn with: a `DepthProjectionCallback` installed as the geometry
+  pass camera's post-draw callback.
   `radius`/`bias` are scale-dependent (a sane radius is a small fraction of the scene's own
   bounding radius, not a fixed constant) — compute them from the scene being rendered.
 
@@ -848,8 +861,11 @@ textures, then a fullscreen lighting pass running the same `osgx_EvaluateEnviron
   (view-space position, RGBA32F), `depthTexture`. Position is written straight from the vertex
   shader, not reconstructed from depth: each nested `PRE_RENDER` camera clamps its own private
   copy of the projection during cull and never writes it back, so a projection read off the main
-  camera does not reliably match the one the geometry pass used.
-- `PBRLightingPass::create(gbuffer, mainCamera, options={})` — a `POST_RENDER` fullscreen-quad
+  camera does not reliably match the one the geometry pass used. `view` is a `ViewMatrixCallback`
+  installed as the geometry camera's cull callback: `osgx_gbufferViewMatrix`/
+  `osgx_gbufferViewMatrixInverse`, the view the G-buffer was rendered with, refreshed every frame
+  with no application wiring.
+- `PBRLightingPass::create(gbuffer, options={})` — a `POST_RENDER` fullscreen-quad
   pass. `PBRLightingPass::Options`, every field optional:
   - `environment` — same contract as `PBRScene::Options::environment`; without one the built-in
     shader's environment term is zero.
@@ -862,14 +878,12 @@ textures, then a fullscreen lighting pass running the same `osgx_EvaluateEnviron
     [Shadow.hpp](#osgxshadowhpp) below).
   - `aoTexture` — multiplied into the ambient term (e.g. `SSAO`'s output).
   - `diagnostics`.
-- **Call `PBRLightingPass::update(mainCamera)` from a `preDrawCallback` on the first `PRE_RENDER`
-  camera in the scene graph** (by render order) — not from `mainCamera`'s own `preDrawCallback`,
-  and not after `viewer.frame()` returns. Every `PRE_RENDER` camera draws before `mainCamera`'s
-  `preDrawCallback` fires, so either alternative hands the pass a stale view matrix — visible as
-  artifacts that worsen while the camera moves.
+- The pass binds `gbuffer.view`'s uniforms to rotate the G-buffer's view-space normal/position
+  into world space (its own quad camera is `ABSOLUTE_RF`, so `osg_ViewMatrix` is identity there).
+  Nothing needs updating per frame.
 - The `osgx::gbuffer` catalog, for a `Hook::DeferredLighting` shader: `DEFERRED_LIGHTING_INPUTS`
   (`vUV`, the samplers `gAlbedo`/`gNormal`/`gMaterial`/`gEmissive`/`gPosition`,
-  `osgx_mainViewMatrix`/`osgx_mainViewMatrixInverse`, `out vec4 fragColor`) and `GET_GBUFFER`
+  `osgx_gbufferViewMatrix`/`osgx_gbufferViewMatrixInverse`, `out vec4 fragColor`) and `GET_GBUFFER`
   (`struct osgx_GBuffer` and `osgx_GetGBuffer(uv)`). Pass the shader source through
   `resolveShaderLibs()`. The G-buffer textures bind at the `osgx::gbuffer.*` texture-unit slots.
 - StateSet defines a custom lighting shader can import (`#pragma import_defines`): `OSGX_PBR_AO`
@@ -880,6 +894,25 @@ See `examples/osgx-gbuffer.cpp` for the full wiring (shadow camera, SSAO, and a 
 G-buffer visualizer) and `examples/osgx-gbuffer-comic.cpp`/`-blueprint.cpp`/`-edgewear.cpp` for
 `Hook::DeferredLighting` shaders. Python: `osgx.PBRGBuffer`, `osgx.PBRLightingPass`,
 `osgx.PBRLightingPass.Options`.
+
+## `osgx/TextureView.hpp`
+
+`TextureView` draws one 2D texture over the whole viewport, for inspecting intermediate render
+targets (G-buffer attachments, AO, shadow maps, LUTs). It IS-A `osg::Camera`: `POST_RENDER` (order
+0), `ABSOLUTE_RF`, `clearMask` 0, a fullscreen quad child, depth test and face culling forced off,
+event focus disabled. It starts hidden (`nodeMask` 0).
+
+- `show(texture, mode=Mode::RGB, channel=0)` / `hide()` / `isShown()`. `show(nullptr)` hides.
+- `Mode`: `RGB` (as stored), `SRGB` (linear color, sRGB-encoded and clamped - albedo, emissive,
+  HDR color), `SIGNED` (`* 0.5 + 0.5` - normals), `CHANNEL` (channel 0-3 as grayscale - scalar
+  data such as roughness, metallic, AO in `albedoTexture.a`), `VIEW_DEPTH` (`-z / depthScale` -
+  a view-space position texture).
+- `setDepthScale()` - the view-space distance shown as white in `VIEW_DEPTH`.
+- It only draws. The caller hides whatever else draws to the same pixels (e.g. the lighting
+  pass), and the cameras that write the shown texture must keep running: an attachment nothing
+  rendered into this frame shows undefined, camera-independent contents.
+
+Python: `osgx.TextureView`, `osgx.TextureView.Mode`.
 
 ## Namespaces
 

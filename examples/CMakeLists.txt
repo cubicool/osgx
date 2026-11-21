@@ -78,6 +78,9 @@ if(OSGX_BUILD_GLTF)
 	osgx_add_executable("osgx" "turntable")
 	target_link_libraries(osgx-turntable PRIVATE osgx::gltf)
 
+	osgx_add_executable("osgx" "water")
+	target_link_libraries(osgx-water PRIVATE osgx::gltf)
+
 	osgx_add_executable("osgx" "gbuffer")
 	target_link_libraries(osgx-gbuffer PRIVATE osgx::gltf)
 

@@ -31,3 +31,4 @@
 #include "Environment.hpp"
 #include "PBRDeferred.hpp"
 #include "PBRScene.hpp"
+#include "TextureView.hpp"

@@ -104,29 +104,6 @@ std::filesystem::path findEnvironmentManifest(std::string_view filename) {
 	return osgx::findDataFile(requested.stem().string(), {"env/{}.gltf"});
 }
 
-// Refreshes the lighting pass's view-matrix uniforms from a preDrawCallback on the shadow
-// camera - the FIRST PRE_RENDER camera in this scene graph by render order (default order 0,
-// same as the geometry pass, but added to `root` before it). Every PRE_RENDER camera finishes
-// drawing before the main viewer camera's own preDrawCallback fires (confirmed against OSG
-// 3.6.5's RenderStage::draw()), so this is the earliest point in the frame that still sees the
-// CURRENT frame's fresh camera matrices - calling PBRLightingPass::update() from application
-// code after viewer.frame() returns (the previous, buggy version of this example) hands the
-// lighting pass a one-frame-stale matrix instead, which showed up live as a shadow/position
-// artifact that visibly worsened while the camera was actively orbiting/zooming.
-class UpdateLightingPassCallback: public osg::Camera::DrawCallback {
-public:
-	UpdateLightingPassCallback(osgx::PBRLightingPass* scene, osg::Camera* mainCamera):
-		_scene(scene), _mainCamera(mainCamera) {}
-
-	void operator()(osg::RenderInfo&) const override {
-		_scene->update(_mainCamera.get());
-	}
-
-private:
-	osgx::PBRLightingPass* _scene;
-	osg::observer_ptr<osg::Camera> _mainCamera;
-};
-
 // Debug blit: samples any one texture into a fullscreen quad, with a small per-channel remap
 // (raw color passthrough / signed-normal-to-[0,1] / single-channel depth grayscale) - NOT part
 // of osgx::PBRGBuffer/PBRLightingPass itself, this is purely an example-level diagnostic aid,
@@ -266,7 +243,7 @@ private:
 // fragment shader never writes stays at the geometry pass's clear value (0,0,0,0), and
 // forgetting it here once produced a real, hard-to-diagnose bug - every floor pixel's
 // reconstructed worldPos silently collapsed to a single constant point (the camera's own eye
-// position, from osgx_mainViewMatrixInverse's translation column), landing nowhere near the
+// position, from osgx_gbufferViewMatrixInverse's translation column), landing nowhere near the
 // shadow frustum and making osgx_ShadowFactor() read "unshadowed" everywhere regardless of
 // shadowStrength.
 constexpr const char FLOOR_VERTEX_SHADER[] = R"GLSL(
@@ -512,11 +489,9 @@ int main(int argc, char** argv) {
 	viewer.setThreadingModel(osgViewer::Viewer::SingleThreaded);
 #endif
 
-	// Force the window (or the headless framebuffer) to exactly WIDTH x HEIGHT - the G-buffer
-	// textures are that fixed size, and if the actual window ends up a different size/aspect (the default, since no
-	// --window was passed), the geometry pass renders under one aspect ratio while
-	// viewer.getCamera()'s own projection matrix reflects a different one. Same fix
-	// 11-sketchfab.py applies via its own OSG_WINDOW env var, just via the C++ API here.
+	// Start the window (or the headless framebuffer) at exactly WIDTH x HEIGHT, the size every
+	// G-buffer/AO pass below is created at; the osgx::ResizeHandler further down keeps them
+	// matched to the window after that.
 	example::setUpWindow(viewer, options, 50, 50, WIDTH, HEIGHT);
 
 	osgDB::Registry::instance()->addFileExtensionAlias("glb", "gltf");
@@ -753,7 +728,7 @@ int main(int argc, char** argv) {
 	// reason.
 	lightingOptions.environment = environment.get();
 
-	auto lighting = osgx::PBRLightingPass::create(gbuffer, viewer.getCamera(), lightingOptions);
+	auto lighting = osgx::PBRLightingPass::create(gbuffer, lightingOptions);
 
 	if(!lighting.valid()) {
 		std::cerr << "Failed to build the lighting pass" << std::endl;
@@ -787,13 +762,6 @@ int main(int argc, char** argv) {
 
 	if(environment->getBakeRoot()) root->addChild(environment->getBakeRoot());
 
-	// Installed on shadowMap.camera specifically - see UpdateLightingPassCallback's own comment
-	// for why it has to be the first PRE_RENDER camera in the scene graph, not a post-frame()
-	// call in the loop below (the previous, buggy version of this example).
-	shadowMap.camera->setPreDrawCallback(
-		new UpdateLightingPassCallback(&lighting, viewer.getCamera())
-	);
-
 	// Add order matters: all four of these are PRE_RENDER at the same default order number (0),
 	// so OSG breaks the tie by scene-graph add order, not anything declared on the cameras
 	// themselves. ssao.rawCamera/blurCamera MUST come after gbuffer.gbuffer.camera (they read its
@@ -825,6 +793,17 @@ int main(int argc, char** argv) {
 	viewer.setSceneData(root);
 	viewer.setCameraManipulator(new osgGA::TrackballManipulator());
 	viewer.addEventHandler(new osgViewer::StatsHandler());
+
+	// The G-buffer and every AO pass follow the window; the shadow map keeps its own fixed size.
+	auto resizeHandler = osgx::make_ref<osgx::ResizeHandler>();
+
+	resizeHandler->add(gbuffer);
+	resizeHandler->add(ssao);
+	resizeHandler->add(cortao);
+	resizeHandler->add(gtao);
+
+	viewer.addEventHandler(resizeHandler.get());
+
 	auto visualizeMode = osgx::make_ref<VisualizeModeHandler>(
 		dynamic_cast<osg::Camera*>(lighting.node.get()),
 		debugCamera,
@@ -1158,6 +1137,39 @@ int main(int argc, char** argv) {
 		slider(cortao.filterDepthSensitivity, "Filter Depth Sens.", 0.0f, 2048.0f);
 		slider(cortao.filterNormalSensitivity, "Filter Normal Sens.", 0.0f, 64.0f);
 	}, osgx::imgui::SectionOptions::create(false, true));
+
+	gui->addSection("Resize", [resizeHandler, &gbuffer](osg::RenderInfo&) {
+		const auto* texture = gbuffer.depthTexture.get();
+
+		ImGui::Text("Window: %dx%d", resizeHandler->getWidth(), resizeHandler->getHeight());
+		ImGui::Text("G-buffer: %dx%d", texture->getTextureWidth(), texture->getTextureHeight());
+
+		using Mode = osgx::ResizeHandler::Mode;
+
+		bool manual = resizeHandler->getMode() == Mode::MANUAL;
+
+		if(ImGui::Checkbox("Manual", &manual)) {
+			resizeHandler->setMode(manual ? Mode::MANUAL : Mode::AUTO);
+		}
+
+		if(manual) {
+			ImGui::BeginDisabled(!resizeHandler->pending());
+
+			if(ImGui::Button("Apply")) resizeHandler->apply();
+
+			ImGui::EndDisabled();
+		}
+
+		else {
+			float settle = static_cast<float>(resizeHandler->getSettle());
+
+			if(ImGui::SliderFloat("Settle (s)", &settle, 0.0f, 2.0f)) {
+				resizeHandler->setSettle(settle);
+			}
+		}
+	});
+
+	gui->addTextureSection(viewer);
 #endif
 
 	return example::run(viewer, options);

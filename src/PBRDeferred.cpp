@@ -25,9 +25,9 @@ namespace {
 // The minimum declarations ANY osgx::Hook::DeferredLighting override needs against
 // PBRLightingPass::create()'s fullscreen quad - the five G-buffer sampler uniforms
 // PBRGBuffer::create() writes (view-space normal/position, NOT world-space - see
-// PBRGBuffer's own field comments), the view-matrix uniforms PBRLightingPass::update()
-// keeps fresh every frame (needed to rotate view-space normal/position into world space; see that
-// function's own comment for why this quad's own osg_ViewMatrix can't be trusted), `vUV`, and the
+// PBRGBuffer's own field comments), the view-matrix uniforms PBRGBuffer::view captures every
+// frame (needed to rotate view-space normal/position into world space; this quad's own
+// osg_ViewMatrix is identity), `vUV`, and the
 // pass's single color output. Deliberately does NOT include the IBL environment uniforms
 // (osgx::Environment's ENVIRONMENT_INPUTS) or `aoTex` --
 // those are specific to callers still wanting the real osgx_EvaluateEnvironment() path (like
@@ -42,8 +42,8 @@ uniform sampler2D gMaterial;
 uniform sampler2D gEmissive;
 uniform sampler2D gPosition;
 
-uniform mat4 osgx_mainViewMatrix;
-uniform mat4 osgx_mainViewMatrixInverse;
+uniform mat4 osgx_gbufferViewMatrix;
+uniform mat4 osgx_gbufferViewMatrixInverse;
 
 out vec4 fragColor;
 )GLSL";
@@ -53,7 +53,7 @@ out vec4 fragColor;
 // osgx::Hook::DeferredLighting override read `gb.albedo`/`gb.normal`/etc. instead of hand-sampling
 // five textures and unpacking channels itself. `normal`/`position` stay VIEW-space, exactly as
 // PBRGBuffer writes them (see PBRGBuffer::normalTexture/positionTexture's own comments in
-// PBRDeferred.hpp for why) - rotate into world space via osgx_mainViewMatrixInverse only if the
+// PBRDeferred.hpp for why) - rotate into world space via osgx_gbufferViewMatrixInverse only if the
 // override actually needs it. Requires DEFERRED_LIGHTING_INPUTS already in scope.
 constexpr const char GET_GBUFFER[] = R"GLSL(
 struct osgx_GBuffer {
@@ -153,9 +153,8 @@ const float PI = 3.14159265359;
 // hand-rolled special case, so the two stay provably equivalent decode paths.
 #pragma osgx::gbuffer DEFERRED_LIGHTING_INPUTS, GET_GBUFFER
 
-// Manually maintained every frame by PBRLightingPass::update() - see that function's comment
-// (and PBRLightingPass::create()'s) for why this quad's own osg_ViewMatrix/osg_ViewMatrixInverse
-// can't be trusted the way a forward pass's can. No
+// osgx_gbufferViewMatrix/Inverse come from PBRGBuffer::view (captured every cull) - this quad's
+// own osg_ViewMatrix/osg_ViewMatrixInverse are identity (ABSOLUTE_RF). No
 // projection-matrix uniform here - position comes straight from gPosition, not a depth
 // reconstruction, so only the VIEW matrix (genuinely consistent across nested cameras) is needed.
 
@@ -192,10 +191,10 @@ void main() {
 
 	vec3 V_view = normalize(-gb.position);
 
-	mat3 invView = transpose(mat3(osgx_mainViewMatrix));
+	mat3 invView = transpose(mat3(osgx_gbufferViewMatrix));
 	vec3 N = invView * N_view_n;
 	vec3 V = invView * V_view;
-	vec3 worldPos = (osgx_mainViewMatrixInverse * vec4(gb.position, 1.0)).xyz;
+	vec3 worldPos = (osgx_gbufferViewMatrixInverse * vec4(gb.position, 1.0)).xyz;
 
 	vec3 surface = vec3(0.0);
 
@@ -294,28 +293,34 @@ PBRGBuffer PBRGBuffer::create(osg::Node* node, int width, int height, const Hook
 	result.positionTexture = result.gbuffer.colorTextures[4];
 	result.depthTexture = result.gbuffer.depthTexture;
 
+	result.view = osgx::make_ref<osgx::ViewMatrixCallback>("osgx_gbufferViewMatrix");
+
+	result.gbuffer.camera->addCullCallback(result.view.get());
+
 	return result;
+}
+
+void PBRGBuffer::resize(int width, int height) {
+	gbuffer.resize(width, height);
 }
 
 bool PBRLightingPass::valid() const { return node.valid(); }
 
 // The fullscreen quad's own camera is necessarily ABSOLUTE_RF/identity-view/identity-projection
 // (that's what makes an NDC quad cover the screen) - OSG's automatic osg_ViewMatrix therefore
-// resolves to identity on it, not `mainCamera`'s real matrices. This pass therefore carries its own
-// osgx_mainViewMatrix/osgx_mainViewMatrixInverse uniforms, set here and kept current by update().
-// There is no projection-matrix uniform: each nested PRE_RENDER camera clamps its own private copy
-// of the projection during cull and never writes it back to the Camera, so a projection read off
-// `mainCamera` does not reliably match the one the geometry pass used. `gPosition` (PBRGBuffer)
+// resolves to identity on it. This pass therefore binds the G-buffer's own captured view
+// (PBRGBuffer::view). There is no projection-matrix uniform: each nested PRE_RENDER camera clamps
+// its own private copy of the projection during cull and never writes it back to the Camera, so a
+// projection read off the main camera does not reliably match the one the geometry pass used. `gPosition` (PBRGBuffer)
 // carries real view-space position instead; the VIEW matrix is shared correctly across
 // RELATIVE_RF-nested cameras.
 PBRLightingPass PBRLightingPass::create(
 	const PBRGBuffer& gbuffer,
-	osg::Camera* mainCamera,
 	const Options& options
 ) {
 	PBRLightingPass result;
 
-	if(!gbuffer.valid() || !mainCamera) return result;
+	if(!gbuffer.valid() || !gbuffer.view) return result;
 
 	auto prog = osgx::make_nref<osg::Program>("osgx_PBRLightingPass");
 
@@ -452,12 +457,11 @@ PBRLightingPass PBRLightingPass::create(
 		ss->setDefine("OSGX_PBR_ENVIRONMENT");
 	}
 
-	result.mainViewMatrix = new osg::Uniform("osgx_mainViewMatrix", osg::Matrixf::identity());
-	result.mainViewMatrixInverse = new osg::Uniform(
-		"osgx_mainViewMatrixInverse", osg::Matrixf::identity()
-	);
-	ss->addUniform(result.mainViewMatrix);
-	ss->addUniform(result.mainViewMatrixInverse);
+	// Written during the G-buffer camera's cull, read during this pass's draw: DYNAMIC keeps
+	// DrawThreadPerContext from starting the next frame's cull before this draw is done.
+	ss->setDataVariance(osg::Object::DYNAMIC);
+	ss->addUniform(gbuffer.view->getView());
+	ss->addUniform(gbuffer.view->getViewInverse());
 
 	// A caller-supplied hook takes precedence over `tonemap`: supplying a curve means wanting it to
 	// run, so the call (and the gamma encode this define also gates) stays in.
@@ -475,26 +479,11 @@ PBRLightingPass PBRLightingPass::create(
 
 	result.node = cam;
 
-	result.update(mainCamera);
-
 	return result;
 }
 
-PBRLightingPass PBRLightingPass::create(const PBRGBuffer& gbuffer, osg::Camera* mainCamera) {
-	return create(gbuffer, mainCamera, Options{});
+PBRLightingPass PBRLightingPass::create(const PBRGBuffer& gbuffer) {
+	return create(gbuffer, Options{});
 }
-
-void PBRLightingPass::update(const osg::Camera* mainCamera) {
-	if(!valid() || !mainCamera) return;
-
-	if(mainViewMatrix) {
-		mainViewMatrix->set(osg::Matrixf(mainCamera->getViewMatrix()));
-	}
-
-	if(mainViewMatrixInverse) {
-		mainViewMatrixInverse->set(osg::Matrixf(mainCamera->getInverseViewMatrix()));
-	}
-}
-
 
 }

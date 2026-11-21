@@ -72,6 +72,15 @@ void bindTextureInputs(osg::StateSet* stateSet, std::span<const TextureInput> in
 	}
 }
 
+void resizeTexture(osg::Texture2D* texture, int width, int height) {
+	if(!texture) return;
+
+	if(texture->getTextureWidth() == width && texture->getTextureHeight() == height) return;
+
+	texture->setTextureSize(width, height);
+	texture->dirtyTextureObject();
+}
+
 }
 
 }

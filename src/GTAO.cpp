@@ -1,4 +1,5 @@
 #include "osgx/GTAO.hpp"
+#include "osgx/RTT.hpp"
 
 // XEGTAO_COMMON_SRC/XEGTAO_NOISE_SRC/XEGTAO_PREFILTER_SRC/XEGTAO_MAIN_PASS_SRC/XEGTAO_DENOISE_SRC:
 // XeGTAO, ported to GLSL.
@@ -13,6 +14,7 @@ OSGX_DISABLE_WARNINGS
 OSGX_ENABLE_WARNINGS
 
 #include <algorithm>
+#include <initializer_list>
 #include <string>
 
 namespace osgx {
@@ -349,6 +351,53 @@ unsigned int GTAO::getDenoisePasses() const {
 	return _denoisePasses;
 }
 
+void GTAO::resize(int width, int height) {
+	if(!valid() || width <= 0 || height <= 0) return;
+
+	// Every working/output texture shares aoTexture's size.
+	if(aoTexture->getTextureWidth() == width && aoTexture->getTextureHeight() == height) return;
+
+	for(auto* texture: {
+		depthTexture.get(),
+		edgesTexture.get(),
+		workingTextures[0].get(),
+		workingTextures[1].get(),
+		aoTexture.get(),
+		bentNormalTexture.get()
+	}) detail::resizeTexture(texture, width, height);
+
+	_viewportSize->set(width, height);
+	_setComputeGroups(width, height);
+}
+
+void GTAO::_setComputeGroups(int width, int height) {
+	prefilterPass->setComputeGroupsFor(
+		width,
+		height,
+		PREFILTER_PIXELS_PER_GROUP,
+		PREFILTER_PIXELS_PER_GROUP
+	);
+	mainPass->setComputeGroupsFor(
+		width,
+		height,
+		MAIN_PASS_PIXELS_PER_GROUP,
+		MAIN_PASS_PIXELS_PER_GROUP
+	);
+
+	for(auto* pass: {
+		intermediateDenoisePasses[0].get(),
+		intermediateDenoisePasses[1].get(),
+		finalDenoisePass.get()
+	}) {
+		pass->setComputeGroupsFor(
+			width,
+			height,
+			DENOISE_PIXELS_PER_GROUP_X,
+			DENOISE_PIXELS_PER_GROUP_Y
+		);
+	}
+}
+
 GTAO GTAO::create(
 	osg::Texture2D* normalTexture,
 	osg::Texture2D* positionTexture,
@@ -428,7 +477,9 @@ GTAO GTAO::create(
 	auto* nodeSS = result.node->getOrCreateStateSet();
 
 	nodeSS->addUniform(projectionMatrix);
-	nodeSS->addUniform(new osg::Uniform("gtao_viewportSize", width, height));
+	result._viewportSize = new osg::Uniform("gtao_viewportSize", width, height);
+
+	nodeSS->addUniform(result._viewportSize);
 	nodeSS->addUniform(result.radius);
 	nodeSS->addUniform(result.radiusMultiplier);
 	nodeSS->addUniform(result.falloffRange);
@@ -443,12 +494,6 @@ GTAO GTAO::create(
 	result.prefilterPass = new ComputePass(
 		"osgx_gtao_PrefilterPass",
 		ComputePass::createProgram("osgx_gtao_PrefilterPass", prefilterSource())
-	);
-	result.prefilterPass->setComputeGroupsFor(
-		width,
-		height,
-		PREFILTER_PIXELS_PER_GROUP,
-		PREFILTER_PIXELS_PER_GROUP
 	);
 	result.prefilterPass->setRenderBin(PREFILTER_RENDER_BIN);
 	result.prefilterPass->bindTexture(0, positionTexture, "gPosition");
@@ -467,12 +512,6 @@ GTAO GTAO::create(
 	result.mainPass = new ComputePass(
 		"osgx_gtao_MainPass",
 		ComputePass::createProgram("osgx_gtao_MainPass", mainPassSource(options.bentNormal))
-	);
-	result.mainPass->setComputeGroupsFor(
-		width,
-		height,
-		MAIN_PASS_PIXELS_PER_GROUP,
-		MAIN_PASS_PIXELS_PER_GROUP
 	);
 	result.mainPass->setRenderBin(MAIN_PASS_RENDER_BIN);
 	result.mainPass->bindTexture(0, result.depthTexture, "xegtao_srcWorkingDepth");
@@ -497,7 +536,6 @@ GTAO GTAO::create(
 	for(std::size_t i = 0; i < result.intermediateDenoisePasses.size(); i++) {
 		auto pass = osgx::make_ref<ComputePass>("osgx_gtao_DenoisePass" + std::to_string(i), denoiseProgram);
 
-		pass->setComputeGroupsFor(width, height, DENOISE_PIXELS_PER_GROUP_X, DENOISE_PIXELS_PER_GROUP_Y);
 		pass->setRenderBin(DENOISE_RENDER_BIN + static_cast<int>(i));
 		pass->bindTexture(0, result.workingTextures[i], "xegtao_srcWorkingAOTerm");
 		pass->bindTexture(1, result.edgesTexture, "xegtao_srcWorkingEdges");
@@ -514,12 +552,6 @@ GTAO GTAO::create(
 	result.finalDenoisePass = new ComputePass(
 		"osgx_gtao_FinalDenoisePass",
 		ComputePass::createProgram("osgx_gtao_FinalDenoisePass", denoiseSource(options.bentNormal, true))
-	);
-	result.finalDenoisePass->setComputeGroupsFor(
-		width,
-		height,
-		DENOISE_PIXELS_PER_GROUP_X,
-		DENOISE_PIXELS_PER_GROUP_Y
 	);
 	result.finalDenoisePass->setRenderBin(FINAL_DENOISE_RENDER_BIN);
 	result.finalDenoisePass->bindTexture(1, result.edgesTexture, "xegtao_srcWorkingEdges");
@@ -540,6 +572,8 @@ GTAO GTAO::create(
 	result.node->addChild(result.intermediateDenoisePasses[0]);
 	result.node->addChild(result.intermediateDenoisePasses[1]);
 	result.node->addChild(result.finalDenoisePass);
+
+	result._setComputeGroups(width, height);
 
 	// Binds the final pass's input texture.
 	result.setDenoisePasses(options.denoisePasses);

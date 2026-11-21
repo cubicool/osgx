@@ -16,6 +16,7 @@ OSGX_ENABLE_WARNINGS
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <span>
 
 namespace osgx {
@@ -199,6 +200,12 @@ bool Aura::valid() const {
 		&& expanded.valid()
 		&& radius.valid()
 	;
+}
+
+void Aura::resize(int width, int height) {
+	for(auto* camera: {selectionCamera.get(), dilateXCamera.get(), dilateYCamera.get()}) {
+		if(camera) camera->resize(width, height);
+	}
 }
 
 Aura Aura::create(int width, int height, int radiusPixels) {

@@ -8,6 +8,7 @@ OSGX_DISABLE_WARNINGS
 #include <osg/Geometry>
 #include <osg/StateSet>
 #include <osg/Texture>
+#include <osg/Texture2D>
 #include <osg/ref_ptr>
 
 OSGX_ENABLE_WARNINGS
@@ -125,6 +126,12 @@ struct TextureInput {
 // right unit. Previously reimplemented as a private loop in Aura.cpp, SSAO.cpp, and
 // TemporalEdge.cpp.
 void bindTextureInputs(osg::StateSet* stateSet, std::span<const TextureInput> inputs);
+
+// Resizes a texture that is not a camera attachment (e.g. one a compute pass writes via
+// osg::BindImageTexture): setTextureSize() plus dirtyTextureObject(), so the GL object is
+// reallocated on its next apply. Camera attachments are handled by osg::Camera::resize() instead.
+// No-op if `texture` is null or already `width` x `height`.
+void resizeTexture(osg::Texture2D* texture, int width, int height);
 
 }
 

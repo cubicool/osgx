@@ -931,7 +931,9 @@ void bind_gltf(py::module_& m_gltf) {
 			"polled rather than pushed - this function never touches Python once it starts. "
 			"`options` is a plain osgDB.Options (its optionString reaches the same "
 			"gltfSkipNormals/gltfZUp/gltfSkipSpecGlossBake/gltfSkipAnimation/gltfSkipSkinning/"
-			"gltfStripPNGColorMetadata flags osgDB.readNodeFile()'s options honor)."
+			"gltfStripPNGColorMetadata flags osgDB.readNodeFile()'s options honor; gltfZUp "
+			"declares the asset already Z-up and skips the Y-up to Z-up rotation, it does not "
+			"request Z-up output, which is the default)."
 		)
 	;
 

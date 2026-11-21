@@ -7,7 +7,9 @@
 
 OSGX_DISABLE_WARNINGS
 
+#include <osg/CullStack>
 #include <osg/Matrixd>
+#include <osg/NodeVisitor>
 #include <osg/RenderInfo>
 #include <osg/State>
 
@@ -194,6 +196,48 @@ void DepthProjectionCallback::operator()(osg::RenderInfo& renderInfo) const {
 
 	_projection->set(osg::Matrixf(projection));
 	_projectionInverse->set(osg::Matrixf(osg::Matrixd::inverse(projection)));
+}
+
+ViewMatrixCallback::ViewMatrixCallback(const std::string& name):
+_view(new osg::Uniform(osg::Uniform::FLOAT_MAT4, name)),
+_viewInverse(new osg::Uniform(osg::Uniform::FLOAT_MAT4, name + "Inverse")) {
+	_view->set(osg::Matrixf::identity());
+	_viewInverse->set(osg::Matrixf::identity());
+	_view->setDataVariance(osg::Object::DYNAMIC);
+	_viewInverse->setDataVariance(osg::Object::DYNAMIC);
+}
+
+osg::Uniform* ViewMatrixCallback::getView() const {
+	return _view.get();
+}
+
+osg::Uniform* ViewMatrixCallback::getViewInverse() const {
+	return _viewInverse.get();
+}
+
+osg::Matrixd ViewMatrixCallback::getViewMatrix() const {
+	std::lock_guard<std::mutex> lock(_mutex);
+
+	return _viewMatrix;
+}
+
+void ViewMatrixCallback::operator()(osg::Node* node, osg::NodeVisitor* nv) {
+	auto* cs = nv ? nv->asCullStack() : nullptr;
+
+	if(cs && !cs->getModelViewStack().empty()) {
+		const osg::Matrixd view = *cs->getModelViewStack().back();
+
+		{
+			std::lock_guard<std::mutex> lock(_mutex);
+
+			_viewMatrix = view;
+		}
+
+		_view->set(osg::Matrixf(view));
+		_viewInverse->set(osg::Matrixf(osg::Matrixd::inverse(view)));
+	}
+
+	traverse(node, nv);
 }
 
 }

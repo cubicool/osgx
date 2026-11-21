@@ -48,6 +48,10 @@ struct Aura {
 
 	bool valid() const;
 
+	// Resizes all three cameras (viewport + attachments) via osg::Camera::resize(). `radius` stays
+	// in pixels, so the aura keeps its on-screen width.
+	void resize(int width, int height);
+
 	// Builds the pipeline with an empty selectionCamera - add the returned cameras to the render
 	// graph in the listed order (PRE_RENDER order 1, 2, 3, leaving order 0 for a preceding G-buffer
 	// geometry pass), then call `selectionCamera->addChild(node)` for whatever should cast the aura.

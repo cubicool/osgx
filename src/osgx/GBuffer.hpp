@@ -58,6 +58,11 @@ struct GBuffer {
 
 	bool valid() const;
 
+	// Resizes `camera`'s viewport and every attachment (colorTextures + depthTexture) via
+	// osg::Camera::resize(), which also marks the FBO for rebuild on the next draw. Typically
+	// driven by an osgx::ResizeHandler.
+	void resize(int width, int height);
+
 	// Builds a PRE_RENDER FBO camera with `node` (a real 3D scene subgraph, NOT a fullscreen quad
 	// - this is a geometry pass) as its child, writing `colorFormats.size()` simultaneous color
 	// attachments (COLOR_BUFFER0..N, requiring `layout(location = n) out` declarations in the

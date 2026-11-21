@@ -33,7 +33,7 @@ namespace osgx::gltf::detail {
 
 namespace {
 
-// KHR_materials_pbrSpecularGlossiness value-tree decode helpers - same shape as Json.hpp's
+// glTF material extension value-tree decode helpers - same shape as Json.hpp's
 // decodeString/decodeInt for the manifest formats, just against tg3_value (glTF extension values)
 // instead of tinygltf_json_c.h's tg3json_value.
 double extNumber(const tg3_value& value, const char* key, double fallback) {
@@ -97,6 +97,8 @@ void MaterialBuilder::applyMaterial(
 	// - and, unlike that split, has*Map can no longer disagree with what's actually bound: it's
 	// osgx::Material's own texture ref_ptrs, checked at apply() time, not a separately-tracked bool.
 	osg::ref_ptr<osgx::Material> materialAttr = new osgx::Material();
+
+	materialAttr->setName(tg3_to_string(mat.name));
 
 	// sRGB: per the glTF spec, baseColor/diffuse and emissive textures
 	// are authored in sRGB gamma space; normal and ORM (occlusion/
@@ -475,11 +477,19 @@ void MaterialBuilder::applyMaterial(
 
 	materialAttr->setAlphaMode(alphaMode);
 	materialAttr->setAlphaCutoff(static_cast<float>(mat.alpha_cutoff));
+
+	// KHR_materials_emissive_strength: the final emissive is emissiveFactor * emissiveStrength
+	// (an HDR multiplier; Blender's exporter writes any emission strength above 1.0 here).
+	float emissiveStrength = 1.0f;
+
+	if(const tg3_extension* ext = tg3_find_extension(mat.ext, "KHR_materials_emissive_strength"))
+		emissiveStrength = static_cast<float>(extNumber(ext->value, "emissiveStrength", 1.0));
+
 	materialAttr->setEmissiveFactor(osg::Vec3(
 		static_cast<float>(mat.emissive_factor[0]),
 		static_cast<float>(mat.emissive_factor[1]),
 		static_cast<float>(mat.emissive_factor[2])
-	));
+	) * emissiveStrength);
 
 	auto* stateSet = geom->getOrCreateStateSet();
 

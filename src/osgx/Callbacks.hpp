@@ -6,17 +6,21 @@ OSGX_DISABLE_WARNINGS
 
 #include <osg/Camera>
 #include <osg/Drawable>
+#include <osg/GraphicsContext>
 #include <osg/Image>
 #include <osg/RenderInfo>
 #include <osg/Texture>
+#include <osg/View>
 #include <osgDB/WriteFile>
 #include <osgGA/GUIEventHandler>
 
 OSGX_ENABLE_WARNINGS
 
 #include <atomic>
+#include <functional>
 #include <initializer_list>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 namespace osgx {
@@ -83,6 +87,125 @@ private:
 			};
 		}
 	}
+};
+
+// Calls every added listener with the window size after the window is resized. This is the hook
+// for resizing window-sized FBO passes (GBuffer::resize(), SSAO::resize(), ...): OSG never resizes
+// those itself, since GraphicsContext::resizedImplementation() skips FBO cameras and only visits
+// cameras attached to the context. Opt-in because not every pass should track the window (a
+// fixed-size shadow map). Listeners receive the window size; a pass rendering at a different
+// resolution computes its own size from it. Code that only reads the size (a projection jitter, a
+// pixel-radius computation) reads its camera's live viewport instead of registering here.
+//
+// Resizing reallocates every texture and FBO involved, and dragging a window edge sends a RESIZE
+// event for nearly every pixel of motion. AUTO therefore waits until the size has held still for
+// `settle` seconds (checked on each FRAME event) and applies once; settle=0 applies on the next
+// frame. MANUAL only records the size: the caller checks pending() and calls apply() when it
+// chooses (a key, an "apply resolution" button). Until then the passes keep their old size, and a
+// composite pass sampling them with [0, 1] texture coordinates shows a stretched image.
+class ResizeHandler: public osgGA::GUIEventHandler {
+public:
+	using Function = std::function<void(int, int)>;
+	using Id = std::size_t;
+
+	enum class Mode {
+		AUTO,
+		MANUAL
+	};
+
+	explicit ResizeHandler(Mode mode=Mode::AUTO, double settle=0.25):
+	_mode(mode),
+	_settle(settle) {}
+
+	// Adds a listener. If a size has already been applied, `fn` is called with it immediately, so
+	// a pass created after a resize (or at a placeholder size) is brought up to date.
+	Id add(Function fn) {
+		const Id id = _nextId++;
+
+		_listeners.emplace_back(id, std::move(fn));
+
+		if(_appliedWidth > 0) _listeners.back().second(_appliedWidth, _appliedHeight);
+
+		return id;
+	}
+
+	// Adds any object with resize(int, int). The object is held by reference and must outlive
+	// the listener (or be remove()d first).
+	template<typename T> requires requires(T& t) { t.resize(0, 0); }
+	Id add(T& resizable) {
+		return add([&resizable](int width, int height) { resizable.resize(width, height); });
+	}
+
+	void remove(Id id) {
+		std::erase_if(_listeners, [id](const auto& listener) { return listener.first == id; });
+	}
+
+	bool handle(const osgGA::GUIEventAdapter& ea, osgGA::GUIActionAdapter& aa) override {
+		const auto type = ea.getEventType();
+
+		if(type == osgGA::GUIEventAdapter::RESIZE) {
+			_record(ea.getWindowWidth(), ea.getWindowHeight(), ea.getTime());
+		}
+
+		else if(type == osgGA::GUIEventAdapter::FRAME) {
+			// A window created at exactly its requested size never sends RESIZE, so the size is
+			// also read from the context's traits, which GraphicsContext::resized() keeps current.
+			const osg::View* view = aa.asView();
+			const osg::Camera* camera = view ? view->getCamera() : nullptr;
+			const osg::GraphicsContext* gc = camera ? camera->getGraphicsContext() : nullptr;
+
+			if(gc && gc->getTraits()) {
+				_record(gc->getTraits()->width, gc->getTraits()->height, ea.getTime());
+			}
+
+			if(_mode == Mode::AUTO && pending() && ea.getTime() - _resizeTime >= _settle) apply();
+		}
+
+		return false;
+	}
+
+	// True if the window size differs from the size last applied.
+	bool pending() const {
+		return _width > 0 && (_width != _appliedWidth || _height != _appliedHeight);
+	}
+
+	// Calls every listener, in add() order, with the latest window size; no-op unless pending().
+	void apply() {
+		if(!pending()) return;
+
+		_appliedWidth = _width;
+		_appliedHeight = _height;
+
+		for(auto& listener: _listeners) listener.second(_width, _height);
+	}
+
+	int getWidth() const { return _width; }
+	int getHeight() const { return _height; }
+
+	void setMode(Mode mode) { _mode = mode; }
+	Mode getMode() const { return _mode; }
+
+	void setSettle(double settle) { _settle = settle; }
+	double getSettle() const { return _settle; }
+
+private:
+	void _record(int width, int height, double time) {
+		if(width <= 0 || height <= 0 || (width == _width && height == _height)) return;
+
+		_width = width;
+		_height = height;
+		_resizeTime = time;
+	}
+
+	std::vector<std::pair<Id, Function>> _listeners;
+	Id _nextId = 0;
+	Mode _mode;
+	double _settle;
+	double _resizeTime = 0.0;
+	int _width = 0;
+	int _height = 0;
+	int _appliedWidth = 0;
+	int _appliedHeight = 0;
 };
 
 class WriteTextureCallback: public osg::Camera::DrawCallback {

@@ -188,6 +188,11 @@ bool SSAO::valid() const {
 	return rawCamera.valid() && blurCamera.valid() && aoTexture.valid();
 }
 
+void SSAO::resize(int width, int height) {
+	if(rawCamera.valid()) rawCamera->resize(width, height);
+	if(blurCamera.valid()) blurCamera->resize(width, height);
+}
+
 SSAO SSAO::create(
 	osg::Texture2D* normalTexture,
 	osg::Texture2D* positionTexture,

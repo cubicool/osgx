@@ -2,6 +2,7 @@
 
 #include "osgx/Environment.hpp"
 #include "osgx/GBuffer.hpp"
+#include "osgx/Projection.hpp"
 #include "osgx/Shader.hpp"
 #include "osgx/Shadow.hpp"
 #include "osgx/Warnings.hpp"
@@ -27,14 +28,14 @@ namespace osgx {
 // The "osgx::gbuffer" catalog (registered by osgx::Library) is the G-buffer read contract a
 // custom lighting shader (osgx::Hook::DeferredLighting) uses:
 //   DEFERRED_LIGHTING_INPUTS - `in vec2 vUV`, the five G-buffer samplers (gAlbedo, gNormal,
-//                              gMaterial, gEmissive, gPosition), the osgx_mainViewMatrix/
-//                              osgx_mainViewMatrixInverse uniforms PBRLightingPass::update()
-//                              maintains, and `out vec4 fragColor`.
+//                              gMaterial, gEmissive, gPosition), the
+//                              osgx_gbufferViewMatrix/osgx_gbufferViewMatrixInverse uniforms
+//                              (PBRGBuffer::view), and `out vec4 fragColor`.
 //   GET_GBUFFER              - struct osgx_GBuffer {albedo, ao, normal, roughness, metallic,
 //                              emissive, alphaCoverage, position} and osgx_GetGBuffer(uv), the
 //                              structured decode of PBRGBuffer's layout. Requires
 //                              DEFERRED_LIGHTING_INPUTS.
-// `normal` and `position` are VIEW space; rotate them with osgx_mainViewMatrixInverse.
+// `normal` and `position` are VIEW space; rotate them with osgx_gbufferViewMatrixInverse.
 //
 // The built-in lighting shader, and any custom one that declares them via `#pragma
 // import_defines`, sees these StateSet defines:
@@ -52,6 +53,11 @@ namespace osgx {
 // private copy of the projection during cull and never writes it back, so a projection matrix
 // read off the main camera afterwards does not reliably match the one the geometry pass used.
 // `depthTexture` still serves depth testing during the geometry pass.
+//
+// `view` is installed as `gbuffer.camera`'s cull callback and records the view matrix the
+// G-buffer is rendered with, every frame, as osgx_gbufferViewMatrix/osgx_gbufferViewMatrixInverse:
+// the matrix that takes `normalTexture`/`positionTexture` back to world space. Consumers add its
+// uniforms to their StateSet (PBRLightingPass does); nothing needs updating per frame.
 struct PBRGBuffer {
 	osgx::GBuffer gbuffer;
 	osg::ref_ptr<osg::Texture2D> albedoTexture;   // rgb = albedo, a = ambient occlusion
@@ -60,8 +66,12 @@ struct PBRGBuffer {
 	osg::ref_ptr<osg::Texture2D> emissiveTexture; // rgb = emissive (HDR), a = alpha coverage
 	osg::ref_ptr<osg::Texture2D> positionTexture; // rgb = view-space position (RGBA32F)
 	osg::ref_ptr<osg::Texture2D> depthTexture;
+	osg::ref_ptr<osgx::ViewMatrixCallback> view;
 
 	bool valid() const;
+
+	// Same as GBuffer::resize(); every texture above is one of `gbuffer`'s attachments.
+	void resize(int width, int height);
 
 	// Writes material only - no lighting, not even the emissive add (emissive is stored for the
 	// lighting pass). `node` becomes the geometry pass's child. `hooks` may substitute the
@@ -109,28 +119,14 @@ struct PBRLightingPass {
 	osg::ref_ptr<osg::Node> node;
 	// The environment from Options, attached to the pass; null if none.
 	osg::ref_ptr<osgx::Environment> environment;
-	// The main camera's view matrix and its inverse, refreshed by update().
-	osg::ref_ptr<osg::Uniform> mainViewMatrix;
-	osg::ref_ptr<osg::Uniform> mainViewMatrixInverse;
 
 	bool valid() const;
 
-	// A POST_RENDER fullscreen-quad pass reading `gbuffer`. `mainCamera` is the on-screen camera
-	// whose view matrix rotates the G-buffer's view-space values into world space: the quad's own
-	// camera is ABSOLUTE_RF with identity matrices, so osg_ViewMatrix is identity there.
-	static PBRLightingPass create(
-		const PBRGBuffer& gbuffer,
-		osg::Camera* mainCamera,
-		const Options& options
-	);
-	static PBRLightingPass create(const PBRGBuffer& gbuffer, osg::Camera* mainCamera);
-
-	// Refreshes mainViewMatrix/mainViewMatrixInverse from `mainCamera`. Call it from a
-	// preDrawCallback on the FIRST PRE_RENDER camera in the scene graph (by render order): every
-	// PRE_RENDER camera draws before mainCamera's own preDrawCallback fires, and a call after
-	// frame() returns is a frame later still, so either hands the pass a stale matrix (artifacts
-	// that worsen while the camera moves).
-	void update(const osg::Camera* mainCamera);
+	// A POST_RENDER fullscreen-quad pass reading `gbuffer`, including its `view` uniforms (the
+	// quad's own camera is ABSOLUTE_RF with identity matrices, so osg_ViewMatrix is identity
+	// there).
+	static PBRLightingPass create(const PBRGBuffer& gbuffer, const Options& options);
+	static PBRLightingPass create(const PBRGBuffer& gbuffer);
 };
 
 }

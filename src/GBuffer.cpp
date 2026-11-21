@@ -30,6 +30,10 @@ bool GBuffer::valid() const {
 	return camera.valid() && !colorTextures.empty() && depthTexture.valid();
 }
 
+void GBuffer::resize(int width, int height) {
+	if(camera.valid()) camera->resize(width, height);
+}
+
 GBuffer GBuffer::create(
 	osg::Node* node,
 	int width,

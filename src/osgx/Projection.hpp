@@ -4,6 +4,7 @@
 
 OSGX_DISABLE_WARNINGS
 
+#include <osg/Callback>
 #include <osg/Camera>
 #include <osg/Plane>
 #include <osg/Uniform>
@@ -124,6 +125,43 @@ private:
 	osg::ref_ptr<osg::Uniform> _projection;
 	osg::ref_ptr<osg::Uniform> _projectionInverse;
 	mutable osg::Matrixd _projectionMatrix;
+	mutable std::mutex _mutex;
+};
+
+// Records the view matrix a camera actually renders with into two FLOAT_MAT4 uniforms, for a later
+// pass that reads view-space data the camera wrote (a G-buffer's normals/positions): `name` (world
+// -> that camera's view space) and `name` + "Inverse". Install it as the producing camera's cull
+// callback. CullVisitor::apply(Camera&) pushes the camera's modelview before running its cull
+// callback, so the top of the modelview stack there is the camera's effective view: its own view
+// matrix combined, per its reference frame, with the enclosing view and any transforms above it.
+// On a non-camera node it is the modelview in effect at that node. The view is final before cull
+// starts (unlike the projection - see DepthProjectionCallback), so capturing it during cull always
+// yields the frame being drawn.
+//
+// The uniforms are written on the cull thread and read on the draw thread: under
+// DrawThreadPerContext the consuming pass's StateSet must be DYNAMIC. They are shared, so with
+// several views culling the same camera (stereo, slaves) the last cull wins; per-view values would
+// need a per-cull StateSet pushed with cv->pushStateSet() instead.
+class ViewMatrixCallback: public osg::NodeCallback {
+public:
+	explicit ViewMatrixCallback(const std::string& name="osgx_viewMatrix");
+
+	osg::Uniform* getView() const;
+	osg::Uniform* getViewInverse() const;
+
+	// The most recently captured view, for CPU-side use. Identity until the first cull.
+	// Thread-safe.
+	osg::Matrixd getViewMatrix() const;
+
+	void operator()(osg::Node* node, osg::NodeVisitor* nv) override;
+
+protected:
+	~ViewMatrixCallback() override = default;
+
+private:
+	osg::ref_ptr<osg::Uniform> _view;
+	osg::ref_ptr<osg::Uniform> _viewInverse;
+	osg::Matrixd _viewMatrix;
 	mutable std::mutex _mutex;
 };
 

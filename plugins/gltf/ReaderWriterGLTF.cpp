@@ -12,6 +12,24 @@ public:
 	ReaderWriterGLTF() {
 		supportsExtension("gltf", "glTF 2.0 ASCII");
 		supportsExtension("glb", "glTF 2.0 binary");
+
+		supportsOption(
+			"gltfZUp",
+			"The asset is already Z-up: skip the default glTF Y-up to OSG Z-up rotation (same "
+			"meaning as osgEarth's glTF reader, which 3D Tiles uses for gltfUpAxis \"z\")"
+		);
+		supportsOption("gltfSkipNormals", "Do not generate normals for primitives that lack them");
+		supportsOption(
+			"gltfSkipSpecGlossBake",
+			"Bind KHR_materials_pbrSpecularGlossiness textures as-is instead of baking them to "
+			"metallic-roughness"
+		);
+		supportsOption("gltfSkipAnimation", "Do not load animations");
+		supportsOption("gltfSkipSkinning", "Do not apply skins; meshes stay in their bind pose");
+		supportsOption(
+			"gltfStripPNGColorMetadata",
+			"Ignore gAMA/cHRM/iCCP/sRGB chunks when decoding PNG textures"
+		);
 	}
 
 	const char* className() const override { return "glTF 2.0 plugin"; }

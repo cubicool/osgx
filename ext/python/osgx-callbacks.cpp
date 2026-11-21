@@ -239,6 +239,76 @@ void bind_callbacks(py::module_& m) {
 			"a frame, prefer live shader hot-swap over trusting the pixels."
 		)
 	;
+
+	py::class_<
+		osgx::ResizeHandler,
+		osgGA::GUIEventHandler,
+		osg::ref_ptr<osgx::ResizeHandler>
+	> resizeHandler(
+		m,
+		"ResizeHandler",
+		"A GUIEventHandler that calls every added listener with the window size after the window "
+		"is resized - the hook for resizing window-sized FBO passes (handler.add(gbuffer.resize), "
+		"handler.add(ssao.resize), ...), which OSG never resizes on its own. AUTO applies once "
+		"the size has held still for `settle` seconds; MANUAL waits for apply(). Add it with "
+		"viewer.addEventHandler()."
+	);
+
+	py::enum_<osgx::ResizeHandler::Mode>(
+		resizeHandler,
+		"Mode",
+		"AUTO: apply once the window size has held still for `settle` seconds. MANUAL: only "
+		"record the size; the caller calls apply()."
+	)
+		.value("AUTO", osgx::ResizeHandler::Mode::AUTO)
+		.value("MANUAL", osgx::ResizeHandler::Mode::MANUAL)
+	;
+
+	resizeHandler
+		.def(
+			py::init<osgx::ResizeHandler::Mode, double>(),
+			"mode"_a=osgx::ResizeHandler::Mode::AUTO,
+			"settle"_a=0.25,
+			"Constructs a handler with no listeners; see add()."
+		)
+		.def(
+			"add",
+			[](osgx::ResizeHandler& self, osgx::ResizeHandler::Function fn) {
+				return self.add(std::move(fn));
+			},
+			"fn"_a,
+			"Adds `fn`, a callable taking (width, height) that runs on the event traversal, and "
+			"returns an id for remove(). If a size has already been applied, `fn` is called with "
+			"it immediately."
+		)
+		.def(
+			"remove", &osgx::ResizeHandler::remove, "id"_a,
+			"Removes the listener add() returned `id` for."
+		)
+		.def(
+			"pending", &osgx::ResizeHandler::pending,
+			"True if the window size differs from the size last applied."
+		)
+		.def(
+			"apply", &osgx::ResizeHandler::apply,
+			"Calls every listener, in add() order, with the latest window size; no-op unless "
+			"pending()."
+		)
+		.def_property_readonly(
+			"width", &osgx::ResizeHandler::getWidth, "The latest window width seen."
+		)
+		.def_property_readonly(
+			"height", &osgx::ResizeHandler::getHeight, "The latest window height seen."
+		)
+		.def_property(
+			"mode", &osgx::ResizeHandler::getMode, &osgx::ResizeHandler::setMode,
+			"When the listeners run (ResizeHandler.Mode)."
+		)
+		.def_property(
+			"settle", &osgx::ResizeHandler::getSettle, &osgx::ResizeHandler::setSettle,
+			"AUTO only: seconds the window size must hold still before the listeners run."
+		)
+	;
 }
 
 }

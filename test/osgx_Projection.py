@@ -1,3 +1,5 @@
+import pytest
+
 import osgx
 
 from OpenSceneGraph import *
@@ -226,3 +228,120 @@ def test_unproject_point_matrix_overload_matches_camera_overload():
 
 def test_depth_projection_callback_matrix_defaults_to_identity():
 	assert osgx.DepthProjectionCallback().projectionMatrix == osg.Matrixd.identity()
+
+def test_view_matrix_callback_uniforms():
+	callback = osgx.ViewMatrixCallback()
+
+	assert isinstance(callback, osg.NodeCallback)
+	assert callback.view.name == "osgx_viewMatrix"
+	assert callback.viewInverse.name == "osgx_viewMatrixInverse"
+	assert callback.view.type == osg.Uniform.Type.FLOAT_MAT4
+	assert callback.viewMatrix == osg.Matrixd.identity()
+
+	named = osgx.ViewMatrixCallback("gbufferView")
+
+	assert named.view.name == "gbufferView"
+	assert named.viewInverse.name == "gbufferViewInverse"
+
+# ViewMatrixCallback runs during cull, so checking it needs a real frame (a headless pbuffer).
+W, H = 64, 48
+
+def assert_matrix_close(a, b, tolerance=1e-4):
+	for r in range(4):
+		for c in range(4):
+			assert abs(a[r, c] - b[r, c]) < tolerance, f"[{r}, {c}]: {a} != {b}"
+
+def make_headless_viewer(monkeypatch):
+	if not hasattr(osgx, "headless") or not hasattr(osgx.headless, "createContext"):
+		pytest.skip("osgx built without the osgx.headless Python binding")
+
+	if not hasattr(osgx.platform, "createEGLWindow"):
+		pytest.skip("osgx built without OSGX_WITH_EGL")
+
+	monkeypatch.delenv("DISPLAY", raising=False)
+
+	try:
+		context = osgx.headless.createContext(W, H, None, osgx.headless.Backend.EGL)
+
+	except RuntimeError as exc:
+		pytest.skip(f"could not create a pbuffer context: {exc}")
+
+	if not context.graphicsContext.valid():
+		pytest.skip("no EGL device could create a pbuffer context")
+
+	viewer = osgViewer.Viewer()
+
+	viewer.threadingModel = osgViewer.ViewerBase.SingleThreaded
+	viewer.camera.graphicsContext = context.graphicsContext
+	viewer.camera.viewport = (0, 0, W, H)
+	viewer.camera.projectionMatrix = osg.Matrixd.perspective(30.0, W / H, 1.0, 100.0)
+	viewer.camera.viewMatrix = osg.Matrixd.lookAt(
+		osg.Vec3d(3, -8, 2), osg.Vec3d(0, 0, 0), osg.Vec3d(0, 0, 1)
+	)
+
+	return viewer, context
+
+def make_captured_camera(reference_frame, view):
+	"""A PRE_RENDER camera (as a G-buffer pass is) holding a sphere, with a ViewMatrixCallback."""
+
+	camera = osg.Camera()
+
+	camera.referenceFrame = reference_frame
+	camera.renderOrder = (osg.Camera.PRE_RENDER, 0)
+	camera.viewMatrix = view
+	camera.cullingActive = False
+	camera.children.append(osg.ShapeDrawable(osg.Sphere(osg.Vec3(0, 0, 0), 1.0)))
+
+	callback = osgx.ViewMatrixCallback()
+
+	camera.cullCallback = callback
+
+	return camera, callback
+
+def test_view_matrix_callback_captures_enclosing_view_and_transforms(monkeypatch):
+	viewer, context = make_headless_viewer(monkeypatch)
+
+	transform_matrix = osg.Matrixd.translate(0.5, -1.0, 2.0)
+	own_view = osg.Matrixd.translate(0.0, 0.0, -1.0)
+
+	transform = osg.MatrixTransform()
+	transform.matrix = transform_matrix
+
+	camera, callback = make_captured_camera(osg.Transform.RELATIVE_RF, own_view)
+
+	transform.children.append(camera)
+
+	viewer.sceneData = transform
+	viewer.frame()
+
+	# RELATIVE_RF, PRE_MULTIPLY (OSG's row-vector order): own view * enclosing modelview.
+	expected = own_view * transform_matrix * viewer.camera.viewMatrix
+
+	assert_matrix_close(callback.viewMatrix, expected)
+	assert_matrix_close(callback.view.value, expected)
+	assert_matrix_close(callback.viewInverse.value, osg.Matrixd.inverse(expected))
+
+def test_view_matrix_callback_follows_camera_each_frame(monkeypatch):
+	viewer, context = make_headless_viewer(monkeypatch)
+
+	camera, callback = make_captured_camera(osg.Transform.RELATIVE_RF, osg.Matrixd.identity())
+
+	viewer.sceneData = camera
+
+	for eye in (osg.Vec3d(0, -8, 0), osg.Vec3d(6, 2, 3)):
+		viewer.camera.viewMatrix = osg.Matrixd.lookAt(eye, osg.Vec3d(0, 0, 0), osg.Vec3d(0, 0, 1))
+		viewer.frame()
+
+		assert_matrix_close(callback.viewMatrix, viewer.camera.viewMatrix)
+
+def test_view_matrix_callback_absolute_rf_uses_own_view(monkeypatch):
+	viewer, context = make_headless_viewer(monkeypatch)
+
+	own_view = osg.Matrixd.lookAt(osg.Vec3d(0, 0, 5), osg.Vec3d(0, 0, 0), osg.Vec3d(0, 1, 0))
+
+	camera, callback = make_captured_camera(osg.Transform.ABSOLUTE_RF, own_view)
+
+	viewer.sceneData = camera
+	viewer.frame()
+
+	assert_matrix_close(callback.viewMatrix, own_view)

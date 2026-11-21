@@ -101,6 +101,10 @@ struct GTAO {
 	void setDenoisePasses(unsigned int passes);
 	unsigned int getDenoisePasses() const;
 
+	// Resizes every working/output texture, the viewport-size uniform and each pass's dispatch
+	// size. The inputs are the caller's (e.g. a PBRGBuffer), so resize those too.
+	void resize(int width, int height);
+
 	// Same contract as SSAO::create()/CORTAO::create(): `normalTexture` view-space,
 	// `positionTexture` eye-space with background pixels left at 0, `projectionMatrix` the
 	// caller-owned, draw-time-captured "projectionMatrix" uniform. Perspective projections only
@@ -123,7 +127,10 @@ struct GTAO {
 
 private:
 	osg::ref_ptr<osg::Uniform> _denoiseBlurBeta;
+	osg::ref_ptr<osg::Uniform> _viewportSize;
 	unsigned int _denoisePasses = 1;
+
+	void _setComputeGroups(int width, int height);
 };
 
 }

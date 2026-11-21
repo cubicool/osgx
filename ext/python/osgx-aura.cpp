@@ -60,6 +60,10 @@ void bind_aura(py::module_& m) {
 			"valid", &osgx::Aura::valid,
 			"True if every camera and texture in the pipeline was successfully built."
 		)
+		.def(
+			"resize", &osgx::Aura::resize, "width"_a, "height"_a,
+			"Resize all three cameras (viewport + attachments). radius stays in pixels."
+		)
 		.def_static(
 			"create",
 			&osgx::Aura::create,

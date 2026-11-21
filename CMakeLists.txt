@@ -268,6 +268,7 @@ add_library(osgx SHARED
 	src/Shader.cpp
 	src/Skinning.cpp
 	src/SSAO.cpp
+	src/TextureView.cpp
 	# src/TemporalEdge.cpp
 )
 add_library(osgx::osgx ALIAS osgx)
@@ -311,6 +312,7 @@ target_sources(osgx PUBLIC
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/Shapes.hpp>"
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/Shader.hpp>"
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/Skinning.hpp>"
+	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/TextureView.hpp>"
 	# "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/TemporalEdge.hpp>"
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/Debug.hpp>"
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/debug/Annotation.hpp>"
@@ -629,6 +631,7 @@ if(OSGX_BUILD_PYTHON AND Python3_Development.Module_FOUND)
 		"ext/python/osgx-callbacks.cpp"
 		"ext/python/osgx-cursor.cpp"
 		"ext/python/osgx-rtt.cpp"
+		"ext/python/osgx-textureview.cpp"
 		"ext/python/osgx-pbr.cpp"
 		"ext/python/osgx-light.cpp"
 		"ext/python/osgx-capturecubemap.cpp"

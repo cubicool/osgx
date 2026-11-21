@@ -1,4 +1,5 @@
 #include "osgx/CORTAO.hpp"
+#include "osgx/RTT.hpp"
 
 // CORTAO_BASE_SRC/CORTAO_PREPASS_SRC/CORTAO_MAIN_PASS_SRC/CORTAO_FILTER_PASS_SRC: the reference
 // shaders, ported to plain GLSL.
@@ -17,6 +18,7 @@ OSGX_ENABLE_WARNINGS
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <string>
 #include <vector>
@@ -632,6 +634,57 @@ void CORTAO::setFilter(Filter filter) {
 	mainPass->setDefineEnabled("OSGX_CORTAO_TILED_NOISE", filter == Filter::TILED);
 }
 
+void CORTAO::resize(int width, int height) {
+	if(!valid() || !filterPass.valid() || width <= 0 || height <= 0) return;
+
+	// Every working/output texture shares aoTexture's size.
+	if(aoTexture->getTextureWidth() == width && aoTexture->getTextureHeight() == height) return;
+
+	for(auto* texture: {
+		packedTexture.get(),
+		rawAoTexture.get(),
+		bentNormalTexture.get(),
+		aoTexture.get()
+	}) detail::resizeTexture(texture, width, height);
+
+	_setSize(width, height);
+
+	// Recomputes the filter pass's dispatch size from aoTexture's new size.
+	setFilter(getFilter());
+}
+
+void CORTAO::_setSize(int width, int height) {
+	const unsigned int mipCount = mipCountFor(width, height);
+
+	packedTexture->setNumMipmapLevels(mipCount);
+
+	// The prepass binds level N at image unit N (cortao_packedMips[N]); levels past mipCount no
+	// longer exist after a shrink, so their bindings are removed rather than left dangling.
+	auto* prepassSS = prepass->getOrCreateStateSet();
+
+	for(unsigned int level = 0; level < MAX_MIP_COUNT; level++) {
+		if(level < mipCount) prepass->bindImage(
+			level,
+			packedTexture,
+			osg::BindImageTexture::WRITE_ONLY,
+			GL_R32UI,
+			static_cast<int>(level)
+		);
+
+		else prepassSS->removeAttribute(osg::StateAttribute::BINDIMAGETEXTURE, level);
+	}
+
+	_mipCount->set(mipCount);
+
+	prepass->setComputeGroupsFor(width, height, PREPASS_WORKGROUP_SIZE, PREPASS_WORKGROUP_SIZE);
+	mainPass->setComputeGroupsFor(
+		width,
+		height,
+		MAIN_PASS_WORKGROUP_SIZE,
+		MAIN_PASS_WORKGROUP_SIZE
+	);
+}
+
 CORTAO::Filter CORTAO::getFilter() const {
 	if(!filterPass.valid()) return Filter::NONE;
 
@@ -666,8 +719,6 @@ CORTAO CORTAO::create(
 
 	if(!lutImage) return result;
 
-	const unsigned int mipCount = mipCountFor(width, height);
-
 	// Packed linear depth + spheremap normal, every mip written by the prepass's own image stores
 	// (never glGenerateMipmap). Sampled NEAREST with a 0 border: 0 is CORTAO's "no data" value,
 	// so off-screen samples read as sky.
@@ -676,7 +727,6 @@ CORTAO CORTAO::create(
 	result.packedTexture->setInternalFormat(GL_R32UI);
 	result.packedTexture->setSourceFormat(GL_RED_INTEGER_EXT);
 	result.packedTexture->setSourceType(GL_UNSIGNED_INT);
-	result.packedTexture->setNumMipmapLevels(mipCount);
 	result.packedTexture->setUseHardwareMipMapGeneration(false);
 	result.packedTexture->setResizeNonPowerOfTwoHint(false);
 	result.packedTexture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::NEAREST_MIPMAP_NEAREST);
@@ -722,37 +772,21 @@ CORTAO CORTAO::create(
 		"osgx_cortao_Prepass",
 		ComputePass::createProgram("osgx_cortao_Prepass", prepassSource())
 	);
-	result.prepass->setComputeGroupsFor(width, height, PREPASS_WORKGROUP_SIZE, PREPASS_WORKGROUP_SIZE);
 	result.prepass->setRenderBin(PREPASS_RENDER_BIN);
-
-	for(unsigned int level = 0; level < mipCount; level++) {
-		result.prepass->bindImage(
-			level,
-			result.packedTexture,
-			osg::BindImageTexture::WRITE_ONLY,
-			GL_R32UI,
-			static_cast<int>(level)
-		);
-	}
-
 	result.prepass->bindTexture(0, normalTexture, "gNormal");
 	result.prepass->bindTexture(1, positionTexture, "gPosition");
+
+	result._mipCount = new osg::Uniform("cortao_mipCount", 1u);
 
 	auto* prepassSS = result.prepass->getOrCreateStateSet();
 
 	prepassSS->addUniform(result.randomSeed);
-	prepassSS->addUniform(new osg::Uniform("cortao_mipCount", mipCount));
+	prepassSS->addUniform(result._mipCount);
 
 	// Main pass: writes rawAoTexture (+ bentNormalTexture).
 	result.mainPass = new ComputePass(
 		"osgx_cortao_MainPass",
 		ComputePass::createProgram("osgx_cortao_MainPass", mainPassSource(options.bentNormal))
-	);
-	result.mainPass->setComputeGroupsFor(
-		width,
-		height,
-		MAIN_PASS_WORKGROUP_SIZE,
-		MAIN_PASS_WORKGROUP_SIZE
 	);
 	result.mainPass->setRenderBin(MAIN_PASS_RENDER_BIN);
 	result.mainPass->bindImage(0, result.rawAoTexture, osg::BindImageTexture::WRITE_ONLY, GL_R8);
@@ -782,8 +816,9 @@ CORTAO CORTAO::create(
 	mainSS->addUniform(result.backfaceBoost);
 
 	result.setSampleCount(options.sampleCount);
+	result._setSize(width, height);
 
-	result.node = osgx::make_nref<osg::Group>("osgx_cortao");
+	result.node =osgx::make_nref<osg::Group>("osgx_cortao");
 	result.node->addChild(result.prepass);
 	result.node->addChild(result.mainPass);
 

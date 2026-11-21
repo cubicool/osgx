@@ -41,6 +41,11 @@ void bind_gbuffer(py::module_& m) {
 			"The real GL_DEPTH_COMPONENT24 depth attachment."
 		)
 		.def("valid", &osgx::GBuffer::valid, "True if camera and every texture were successfully built.")
+		.def(
+			"resize", &osgx::GBuffer::resize, "width"_a, "height"_a,
+			"Resize the camera's viewport and every attachment via osg.Camera.resize(), which also "
+			"rebuilds the FBO on the next draw."
+		)
 		// GBuffer::create() takes a std::span, which pybind11 has no built-in caster for - same
 		// pattern osgx-core.cpp's findDataFile() binding uses: wrap in a lambda taking a
 		// std::vector (pybind11/stl.h converts a Python list automatically) and build the span
@@ -98,6 +103,11 @@ void bind_gbuffer(py::module_& m) {
 			"Live-tunable depth-comparison bias uniform; set() at any time, no pass rebuild needed."
 		)
 		.def("valid", &osgx::SSAO::valid, "True if both cameras and aoTexture were successfully built.")
+		.def(
+			"resize", &osgx::SSAO::resize, "width"_a, "height"_a,
+			"Resize both cameras (viewport + attachments). The input textures are the caller's; "
+			"resize their source too."
+		)
 		.def_static(
 			"create",
 			&osgx::SSAO::create,
@@ -110,9 +120,8 @@ void bind_gbuffer(py::module_& m) {
 			"bias"_a=0.02f,
 			"Generic hemisphere-kernel SSAO: reads any G-buffer's view-space normal+position "
 			"textures directly, needs nothing else. `projectionMatrix` is a caller-owned "
-			"osg.Uniform this pass reads every draw - keep it refreshed from the same per-frame "
-			"callback that updates PBRLightingPass's own view-matrix uniforms (see that type's "
-			"own doc comment for why it must be a PRE_RENDER preDrawCallback). `radius`/`bias` seed "
+			"osg.Uniform this pass reads every draw, holding the projection the G-buffer was drawn "
+			"with (an osgx.DepthProjectionCallback on the geometry pass camera). `radius`/`bias` seed "
 			"the returned live osg.Uniform-backed `radius`/`bias` attributes - set() them at any "
 			"time, no pass rebuild needed."
 		)

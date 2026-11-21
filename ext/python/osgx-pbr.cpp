@@ -284,9 +284,19 @@ void bind_pbr(py::module_& m) {
 			"depthTexture", &osgx::PBRGBuffer::depthTexture,
 			"The geometry pass's depth attachment."
 		)
+		.def_readonly(
+			"view", &osgx::PBRGBuffer::view,
+			"The osgx.ViewMatrixCallback installed as the geometry pass camera's cull callback: "
+			"its view/viewInverse uniforms (osgx_gbufferViewMatrix[Inverse]) hold the view matrix "
+			"the G-buffer was rendered with, refreshed every frame. PBRLightingPass binds them."
+		)
 		.def(
 			"valid", &osgx::PBRGBuffer::valid,
 			"True once every G-buffer texture is set."
+		)
+		.def(
+			"resize", &osgx::PBRGBuffer::resize, "width"_a, "height"_a,
+			"Resize the geometry pass's viewport and every G-buffer texture (GBuffer.resize())."
 		)
 		.def_static(
 			"create",
@@ -314,7 +324,7 @@ void bind_pbr(py::module_& m) {
 		m,
 		"PBRLightingPass",
 		"The result of PBRLightingPass.create(): a fullscreen-quad deferred lighting pass "
-		"reading a PBRGBuffer, plus live uniforms a caller must keep in sync via update()."
+		"reading a PBRGBuffer."
 	);
 
 	py::class_<osgx::PBRLightingPass::Options>(
@@ -407,18 +417,6 @@ void bind_pbr(py::module_& m) {
 			&osgx::PBRLightingPass::environment,
 			"The environment from the options, attached to the lighting pass; None if none."
 		)
-		.def_readwrite(
-			"mainViewMatrix",
-			&osgx::PBRLightingPass::mainViewMatrix,
-			"mainCamera's view matrix, refreshed by update() - the quad's own camera is "
-			"ABSOLUTE_RF, so OSG's automatic osg_ViewMatrix resolves to identity, not mainCamera's "
-			"real matrix."
-		)
-		.def_readwrite(
-			"mainViewMatrixInverse",
-			&osgx::PBRLightingPass::mainViewMatrixInverse,
-			"mainCamera's inverse view matrix, refreshed by update() alongside mainViewMatrix."
-		)
 		.def(
 			"valid", &osgx::PBRLightingPass::valid,
 			"True once node is set."
@@ -426,33 +424,17 @@ void bind_pbr(py::module_& m) {
 		.def_static(
 			"create",
 			static_cast<osgx::PBRLightingPass (*) (
-				const osgx::PBRGBuffer&, osg::Camera*, const osgx::PBRLightingPass::Options&
+				const osgx::PBRGBuffer&, const osgx::PBRLightingPass::Options&
 			)>(&osgx::PBRLightingPass::create),
 			"gbuffer"_a,
-			"mainCamera"_a,
 			"options"_a=osgx::PBRLightingPass::Options{},
 			"Deferred-split lighting pass: a fullscreen quad reading `gbuffer` (position included, "
-			"not reconstructed from depth), rotating it into world space via `mainCamera`'s real "
-			"view matrix, running the same osgx_EvaluateEnvironment()/osgx_DirectLighting() logic "
-			"a forward PBR shader does. options.hooks supports osgx.Hook.DeferredLighting (the "
-			"entire fullscreen lighting shader), osgx.Hook.DirectLighting (the "
-			"osgx_DirectLighting() definition), and osgx.Hook.Tonemap. Each replaces its default "
-			"shader object. Call .update() from a preDrawCallback on the "
-			"FIRST PRE_RENDER camera in the scene graph every frame to keep it in sync as mainCamera "
-			"moves - NOT from mainCamera's own preDrawCallback or from application code after "
-			"frame() returns, both of which hand this pass a stale matrix."
-		)
-		.def(
-			"update",
-			&osgx::PBRLightingPass::update,
-			"mainCamera"_a,
-			"Refreshes this scene's manually-maintained view-matrix uniforms from mainCamera's "
-			"current matrices. Call from a preDrawCallback on the FIRST PRE_RENDER camera in the "
-			"scene graph (by render order) every frame - every PRE_RENDER camera finishes drawing "
-			"before mainCamera's own preDrawCallback fires, so calling this from mainCamera's "
-			"callback (or from application code after viewer.frame() returns) hands the lighting "
-			"pass a one-frame-stale matrix relative to what the geometry pass just rendered with, "
-			"which shows up as artifacts that worsen while the camera is moving."
+			"not reconstructed from depth), rotating it into world space via gbuffer.view (the "
+			"view matrix the G-buffer was rendered with, captured every frame), running the same "
+			"osgx_EvaluateEnvironment()/osgx_DirectLighting() logic a forward PBR shader does. "
+			"options.hooks supports osgx.Hook.DeferredLighting (the entire fullscreen lighting "
+			"shader), osgx.Hook.DirectLighting (the osgx_DirectLighting() definition), and "
+			"osgx.Hook.Tonemap. Each replaces its default shader object."
 		)
 	;
 }

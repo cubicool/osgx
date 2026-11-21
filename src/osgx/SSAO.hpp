@@ -37,6 +37,10 @@ struct SSAO {
 
 	bool valid() const;
 
+	// Resizes both cameras (viewport + attachments) via osg::Camera::resize(). The inputs are the
+	// caller's (e.g. a PBRGBuffer), so resize those too.
+	void resize(int width, int height);
+
 	// `normalTexture`/`positionTexture` must be VIEW-space (matching `PBRGBuffer::
 	// normalTexture`/`positionTexture`'s own contract) - the hemisphere kernel and the forward
 	// re-projection below both assume it.

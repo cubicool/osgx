@@ -105,6 +105,11 @@ void bind_cortao(py::module_& m) {
 			"Live uint uniform; keep constant unless a temporal filter follows."
 		)
 		.def("valid", &osgx::CORTAO::valid, "True if every pass and output texture was built.")
+		.def(
+			"resize", &osgx::CORTAO::resize, "width"_a, "height"_a,
+			"Resize every working/output texture (including packedTexture's mip chain) and each "
+			"pass's dispatch size. The input textures are the caller's; resize their source too."
+		)
 		.def_property(
 			"sampleCount",
 			&osgx::CORTAO::getSampleCount,

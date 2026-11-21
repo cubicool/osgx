@@ -55,7 +55,9 @@ public:
 	}
 
 	osg::Node* build() {
-		// glTF is Y-up; rotate to Z-up unless the caller passes "gltfZUp".
+		// glTF is Y-up; rotate to Z-up unless the caller passes "gltfZUp", which declares the asset
+		// itself already Z-up (osgEarth's 3D Tiles reader passes it for tilesets with
+		// asset.gltfUpAxis == "z").
 		bool zUp =
 			_readOptions &&
 			_readOptions->getOptionString().find("gltfZUp") != std::string::npos
