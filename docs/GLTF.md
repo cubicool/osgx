@@ -130,7 +130,14 @@ if(environment && scene.valid()) {
 
 - `loadEnvironment(manifestPath)` (or `(manifest, baseDir)`) — an `osgx::Environment` from an
   `osgx_environment` manifest: pre-baked specular/diffuse KTX2 cubemaps plus a serialized or
-  built-in BRDF LUT, with no HDR decode or cubemap bake at runtime. Returns null on failure.
+  built-in BRDF LUT, with no HDR decode or cubemap bake at runtime. Returns null on failure. Logs
+  the manifest's absolute path and the `osgx::Environment` (`operator<<`: each map's size, faces, mip levels
+  and internal format), so an unexpectedly small bake shows at a glance.
+- `findEnvironment(name)` - the manifest `name` refers to: `name` as an existing path (absolute or
+  relative to the working directory), else via `osgx::findDataFile()` (`OSG_FILE_PATH` before the
+  working directory, as osgDB searches) `name`, then `env/<stem>.gltf`. With bakes in an OSG_FILE_PATH directory's `env/` (e.g.
+  `OpenSceneGraph-Data/env`), `--env papermill` works from any working directory. Returns the
+  absolute path, or an empty string.
 - `KHRONOS_ENVIRONMENT_ROTATION` — the `osgx::Environment` rotation matching the Khronos
   glTF-Sample-Viewer for glTF content. `loadEnvironment()` applies it; an HDR-built environment
   (`osgx::make_ref<osgx::Environment>(hdrImage)`) lighting glTF content sets it with
@@ -139,8 +146,28 @@ if(environment && scene.valid()) {
 
 Skinned models deform with `{.hooks = {{osgx::Hook::Skinning, new osg::Shader(osg::Shader::VERTEX,
 osgx::resolveShaderLibs(osgx::SKINNING_HOOK_LINEAR_BLEND))}}}`. Python: `osgx.PBRScene`,
-`osgx.PBRScene.Options`, `osgx.gltf.loadEnvironment`, `osgx.gltf.KHRONOS_ENVIRONMENT_ROTATION`.
+`osgx.PBRScene.Options`, `osgx.gltf.loadEnvironment`, `osgx.gltf.findEnvironment` (returns
+`None` when nothing matches), `osgx.gltf.KHRONOS_ENVIRONMENT_ROTATION`.
 `utils/osgx-gltf-viewer` is the complete C++ consumer.
+
+## Cameras (`osgx/gltf/Camera.hpp`)
+
+`Camera` is a glTF perspective camera in OSG's Z-up basis: an `osgx::Viewpoint` (see
+[CORE.md](CORE.md#osgxviewpointhpp)) plus `fovy` (degrees), `aspectRatio`, `zNear`, `zFar`, with
+`getViewMatrix()`/`getProjectionMatrix()`.
+
+- `loadCamera(path)` - reads a `.gltf`/`.glb` in the Khronos glTF-Sample-Viewer camera export
+  format: the first node with a `camera`, placed by a 4x4 `matrix` (camera-to-world; column 1 =
+  up, column 2 = -forward, column 3 = eye), referencing a `perspective` camera with `yfov`,
+  `aspectRatio`, `znear` and a finite `zfar`. TRS nodes, orthographic cameras, and an omitted
+  aspect ratio or zfar are rejected. Returns `nullopt` on failure.
+- `saveCamera(path, camera)` - writes a minimal `.gltf` in that format, 17 significant digits.
+- A glTF camera stores no focus distance: a loaded `viewpoint.center` is one unit ahead of the
+  eye. Before `setHomePosition()` on an orbit-style manipulator, move it with
+  `viewpoint.withPivot(point)` (e.g. the model's bound center).
+
+Python: `osgx.gltf.Camera`, `osgx.gltf.loadCamera` (returns `None` on failure),
+`osgx.gltf.saveCamera`. `utils/osgx-gltf-viewer --camera` applies one as a fixed view.
 
 ## PBR/IBL environment baking
 
@@ -166,7 +193,7 @@ Optional quality controls are `--prefilter-size`, `--samples`, `--diffuse-cube-s
 
 | Output | `osgx-environment` default | Khronos Sample Viewer reference default |
 | --- | ---: | ---: |
-| GGX specular cubemap base size (`--prefilter-size`) | 128 | 256 |
+| GGX specular cubemap base size (`--prefilter-size`) | 256 | 256 |
 | GGX samples per texel (`--samples`) | 1024 | 1024 |
 | Lambertian diffuse cubemap size (`--diffuse-cube-size`) | 256 | 256 |
 | Lambertian samples per texel (`--diffuse-samples`) | 2048 | 2048 |

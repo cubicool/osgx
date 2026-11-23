@@ -256,13 +256,36 @@ Context createContext(int width, int height, std::optional<unsigned int> samples
 	return context;
 }
 
+Context attach(
+	osgViewer::Viewer& viewer,
+	int width,
+	int height,
+	std::optional<unsigned int> samples,
+	Backend backend
+) {
+	Context context = createContext(width, height, samples, backend);
+	auto* camera = viewer.getCamera();
+
+	viewer.setThreadingModel(osgViewer::ViewerBase::SingleThreaded);
+	camera->setGraphicsContext(context.graphicsContext);
+	camera->setViewport(new osg::Viewport(0, 0, width, height));
+	camera->setProjectionMatrixAsPerspective(
+		30.0,
+		static_cast<double>(width) / static_cast<double>(height),
+		1.0,
+		10000.0
+	);
+
+	return context;
+}
+
 int run(osgViewer::Viewer& viewer, const Options& options) {
 	if(!options.enabled) return viewer.run();
 
 	Context context;
 
 	try {
-		context = createContext(options.width, options.height, std::nullopt, options.backend);
+		context = attach(viewer, options.width, options.height, std::nullopt, options.backend);
 	}
 
 	catch(const std::exception& exception) {
@@ -272,16 +295,6 @@ int run(osgViewer::Viewer& viewer, const Options& options) {
 	}
 
 	auto* camera = viewer.getCamera();
-
-	viewer.setThreadingModel(osgViewer::ViewerBase::SingleThreaded);
-	camera->setGraphicsContext(context.graphicsContext);
-	camera->setViewport(new osg::Viewport(0, 0, options.width, options.height));
-	camera->setProjectionMatrixAsPerspective(
-		30.0,
-		static_cast<double>(options.width) / static_cast<double>(options.height),
-		1.0,
-		10000.0
-	);
 
 	OSG_NOTICE
 		<< "headless: " << backendName(context.backend) << " pbuffer "

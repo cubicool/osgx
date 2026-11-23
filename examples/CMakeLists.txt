@@ -78,8 +78,8 @@ if(OSGX_BUILD_GLTF)
 	osgx_add_executable("osgx" "turntable")
 	target_link_libraries(osgx-turntable PRIVATE osgx::gltf)
 
-	osgx_add_executable("osgx" "water")
-	target_link_libraries(osgx-water PRIVATE osgx::gltf)
+	# osgx_add_executable("osgx" "water")
+	# target_link_libraries(osgx-water PRIVATE osgx::gltf)
 
 	osgx_add_executable("osgx" "gbuffer")
 	target_link_libraries(osgx-gbuffer PRIVATE osgx::gltf)
@@ -96,8 +96,11 @@ if(OSGX_BUILD_GLTF)
 	osgx_add_executable("osgx" "library")
 	target_link_libraries(osgx-library PRIVATE osgx::gltf)
 
+	osgx_add_executable("osgx" "bloom")
+	target_link_libraries(osgx-bloom PRIVATE osgx::gltf)
+
 else()
-	message(STATUS "OSGX_BUILD_GLTF is OFF; skipping osgx-sdf, osgx-turntable, osgx-gbuffer and osgx-library")
+	message(STATUS "OSGX_BUILD_GLTF is OFF; skipping osgx-sdf, osgx-turntable, osgx-gbuffer, osgx-library and osgx-bloom")
 endif()
 
 # OSGX_WITH_IMGUI + the Dear ImGui detection (IMGUI_FOUND, etc.) come from the root

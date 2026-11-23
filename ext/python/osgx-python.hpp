@@ -37,6 +37,8 @@ void bind_cursor(py::module_& m);
 void bind_rtt(py::module_& m);
 void bind_textureview(py::module_& m);
 void bind_pbr(py::module_& m);
+void bind_tonemap(py::module_& m);
+void bind_bloom(py::module_& m);
 void bind_light(py::module_& m);
 void bind_capturecubemap(py::module_& m);
 void bind_compressedtexture(py::module_& m);

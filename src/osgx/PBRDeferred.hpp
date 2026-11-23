@@ -40,7 +40,8 @@ namespace osgx {
 // The built-in lighting shader, and any custom one that declares them via `#pragma
 // import_defines`, sees these StateSet defines:
 //   OSGX_PBR_AO          - PBRLightingPass::Options::aoTexture is set; `sampler2D aoTex` holds it.
-//   OSGX_PBR_NO_TONEMAP  - PBRLightingPass::Options::tonemap is false and no Tonemap hook is given.
+//   OSGX_PBR_NO_TONEMAP  - PBRLightingPass::Options::hdrOutput is set, or tonemap is false and no
+//                          Tonemap hook is given.
 //   OSGX_PBR_DIAGNOSTICS - PBRLightingPass::Options::diagnostics is true.
 //   OSGX_PBR_ENVIRONMENT - PBRLightingPass::Options::environment is set; without it the built-in
 //                          shader's environment term is zero.
@@ -106,6 +107,10 @@ struct PBRGBuffer {
 //   spot/point lights, not just one.
 // - `aoTexture`, if set, is multiplied into the ambient term (osgx::SSAO::create()'s output, or any
 //   other occlusion source).
+// - `hdrOutput` renders into PBRLightingPass::hdrTexture (RGBA16F, the G-buffer's size) instead
+//   of the window, for post passes (bloom, a separate tonemap pass) to read. Its output is always
+//   linear HDR: `tonemap` and any Hook::Tonemap are ignored (a Tonemap hook logs a warning - the
+//   curve belongs on the pass that turns this texture into display values).
 struct PBRLightingPass {
 	struct Options {
 		osgx::Environment* environment = nullptr;
@@ -114,17 +119,28 @@ struct PBRLightingPass {
 		const osgx::ShadowSet* shadowSet = nullptr;
 		osg::Texture2D* aoTexture = nullptr;
 		bool diagnostics = false;
+		bool hdrOutput = false;
 	};
 
 	osg::ref_ptr<osg::Node> node;
+	// Options::hdrOutput's render target: linear HDR color, alpha = G-buffer coverage (0 where no
+	// geometry was drawn). Null when the pass draws to the window. TonemapPass (Tonemap.hpp)
+	// displays it.
+	osg::ref_ptr<osg::Texture2D> hdrTexture;
 	// The environment from Options, attached to the pass; null if none.
 	osg::ref_ptr<osgx::Environment> environment;
 
 	bool valid() const;
 
+	// Resizes hdrTexture and the pass's viewport (osg::Camera::resize()); no-op when drawing to
+	// the window, which follows the window's own viewport. Resize the PBRGBuffer too.
+	void resize(int width, int height);
+
 	// A POST_RENDER fullscreen-quad pass reading `gbuffer`, including its `view` uniforms (the
 	// quad's own camera is ABSOLUTE_RF with identity matrices, so osg_ViewMatrix is identity
-	// there).
+	// there). POST_RENDER in both modes: compute passes feeding `aoTexture` (GTAO, CORTAO)
+	// dispatch in the main camera's render stage, which runs after every PRE_RENDER camera and
+	// before POST_RENDER ones. Passes reading hdrTexture use later POST_RENDER orders.
 	static PBRLightingPass create(const PBRGBuffer& gbuffer, const Options& options);
 	static PBRLightingPass create(const PBRGBuffer& gbuffer);
 };

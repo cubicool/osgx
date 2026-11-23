@@ -34,8 +34,12 @@ namespace osgx {
 // wireframe circles sized to max(lightSourceRadius, minMarkerRadius) for a point/sphere light (so
 // an ideal point light still shows a small marker, a sphere light shows its true physical size); a
 // wireframe cone (ring + spokes from the apex) for a spot light, sized by its outer cone angle and
-// spotConeLength. A directional light has no position and is never drawn here - see LightGizmos
-// below, which pairs this with a directional-only overlay.
+// spotConeLength. A light with a finite falloff (LightSet::setFalloff(), Windowed/Linear) also
+// shows its reach, dimmer than the light's own marker: a point light gets spheres at `range` (and,
+// for Linear, at `rangeNear`, dimmer still); a spot light's spokes run exactly `range` along the
+// cone's edge instead of spotConeLength, ending on a ring on the range sphere, plus a `rangeNear`
+// ring for Linear. A directional light has no position and is never drawn here - see LightGizmos below,
+// which pairs this with a directional-only overlay.
 class LightMarkers: public osg::Group {
 public:
 	OSGX_META_Object(osgx_gizmo, LightMarkers)

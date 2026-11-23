@@ -96,14 +96,6 @@ std::filesystem::path findHDREnvironment(std::string_view filename) {
 	return osgx::findDataFile(filename, {"{}", "glTF-Sample-Environments/{}"}, ".hdr");
 }
 
-std::filesystem::path findEnvironmentManifest(std::string_view filename) {
-	if(auto path = osgx::findDataFile(filename); !path.empty()) return path;
-
-	const std::filesystem::path requested(filename);
-
-	return osgx::findDataFile(requested.stem().string(), {"env/{}.gltf"});
-}
-
 // Debug blit: samples any one texture into a fullscreen quad, with a small per-channel remap
 // (raw color passthrough / signed-normal-to-[0,1] / single-channel depth grayscale) - NOT part
 // of osgx::PBRGBuffer/PBRLightingPass itself, this is purely an example-level diagnostic aid,
@@ -510,7 +502,7 @@ int main(int argc, char** argv) {
 	osg::ref_ptr<osgx::Environment> environment;
 
 	if(haveEnv) {
-		const auto manifest = findEnvironmentManifest(envPath);
+		const auto manifest = osgx::gltf::findEnvironment(envPath);
 
 		if(manifest.empty()) {
 			std::cerr << "Failed to find environment manifest: " << envPath << std::endl;
@@ -518,7 +510,7 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 
-		environment = osgx::gltf::loadEnvironment(manifest.string());
+		environment = osgx::gltf::loadEnvironment(manifest);
 	}
 
 	else {

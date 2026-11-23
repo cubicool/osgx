@@ -157,11 +157,23 @@ See `examples/osgx-picking.cpp` (full SYNC/ASYNC × click/continuous matrix) and
 - `PlayerMovementHandler` — a plain `GUIEventHandler`, NOT a `CameraManipulator` (it mutates some OTHER node's `osg::MatrixTransform`, which a camera manipulator has no business doing). TANK-style only: W/S translate along the target's own current facing, A/D rotate it in place (no strafe yet); `setMoveSpeed()`/`setTurnSpeed()`. Pairs naturally with `ThirdPersonManipulator`'s azimuth lock — the camera just follows wherever the target turns, no camera-relative math needed.
 - `ActionsManipulator<Base=osgGA::TrackballManipulator>` — wraps any `osgGA::CameraManipulator` with `addUpdateCameraCallback(osg::Callback*, runOnce)` / `removeUpdateCameraCallback()`, an async-apply queue (safe to mutate mid-callback-iteration), and `currentTime()` sourced from the FRAME event (not a polled `osg::Timer`) for [`osgx::CameraActions`](#osgxcameraactionshpp) to read.
 
+## `osgx/Viewpoint.hpp`
+
+`Viewpoint` is an `{eye, center, up}` camera pose (`up` defaults to `+Z`): `FlyToCallback`'s
+targets, `osgx::gltf::Camera`'s pose, and `CameraManipulator::setHomePosition()`'s arguments.
+
+- `getViewMatrix()` / `fromViewMatrix(view, distance=1)`. A view matrix holds eye and orientation
+  but not the distance to `center`, so `fromViewMatrix()` places center `distance` ahead, and
+  `up` comes back orthogonal to the view direction.
+- `withPivot(pivot)` - same eye, direction and up, with center moved along the view ray to the
+  point nearest `pivot`. An orbit-style manipulator orbits `center`, so a pose recovered from a
+  matrix needs this before `setHomePosition()`.
+
 ## `osgx/CameraActions.hpp`
 
 Plain `osg::Callback` subclasses meant to be attached via `ActionsManipulator<Base>::addUpdateCameraCallback()`, driven by real `osgAnimation::Motion`/`CompositeMotion` timing rather than hand-rolled elapsed/duration math.
 
-- `Viewpoint` — `{eye, center, up}` (`up` defaults to `+Z`).
+- `Viewpoint` (`osgx/Viewpoint.hpp`, see below).
 - `FlyToCallback` — animates the camera through one or more `Viewpoint` legs (eye lerped, orientation slerped — never lerping two `lookAt()` centers directly). `osgAnimation::Motion::CLAMP` (default): on arrival, writes the exact final pose, resyncs the manipulator via `setByMatrix()`, then goes permanently inert. `Motion::LOOP`: the whole path repeats forever (author a waypoint list whose ends coincide for a seamless loop — same convention as `osg::AnimationPath`). `ease` is any `float(float)` callable (`defaultEase` = `InOutCubicFunction`), shared across every leg.
 - `ShakeCallback` — decaying rotational jitter, right-multiplied onto whatever's already in the camera's view matrix (never touches the manipulator's own state). `CLAMP` (default) decays once and goes inert; `LOOP` repeats for a persistent "idle rumble."
 
@@ -436,7 +448,8 @@ key only, unrelated to the C++ namespace; see [Namespaces](#namespaces) below).
   that declare their own units via `layout(binding)`), `GET_MATERIAL` (`osgx_GetMaterial(bcUV,
   ormUV)` → `osgx_Material`), `GET_SHADING_NORMAL` (normal map + derivative-TBN fallback,
   fragment-only), `GET_EMISSIVE`, and `GET_ALPHA`. Any shader reading any `osgx::Material` -
-  hand-built or glTF-loaded - uses these; nothing here is glTF-specific.
+  hand-built or glTF-loaded - uses these; nothing here is glTF-specific. `osgx_GetAlpha()`
+  returns 1.0 for `OPAQUE` materials (glTF ignores their alpha; it is often unrelated mask data).
 
 Direct lights (`LightSet`/`LightType`/`OrbitLightRig`) split out to `osgx/Light.hpp` 2026-09-23 -
 see that file's own section below. This file has no C++ dependency on it; a consumer wanting both
@@ -465,6 +478,7 @@ not, so "punctual" would misdescribe it. "Direct" instead answers the question t
 matters here: computed explicitly per-light, as opposed to baked/prefiltered ambient/IBL.
 
 - `LightSet` — a `StateAttribute` owning a `std140`-uniform-block-backed array of typed direct lights (`LightType::Point`/`Directional`/`Spot`; a sphere light is a `Point`/`Spot` with non-zero `sourceRadius`, not a fourth type) Construct it, then attach it through `StateSet::setAttributeAndModes()` (size `MAX_LIGHTS`, zero-initialized, everything off until `setPoint()`/`setDirectional()`/`setSpot()`, each of which enables its slot). Its `apply()` binds the block's buffer only. Shaders loop the compile-time `OSGX_MAX_LIGHTS` bound and skip slots whose `enabled` flag is 0; `setEnabled()` toggles a configured light without changing its packed data. `LightGizmos` draws every enabled slot. Typed setters/getters (`getType()`, `getPosIntensity()`, `getColor()`, `getSourceRadius()`, `getDirection()`, `getSpotAngles()`, …) replace the old parallel-`osg::Uniform`-array contract.
+- `LightFalloff` / `LightSet::setFalloff(index, falloff, range, rangeNear)` — a point/spot light's distance falloff: `InverseSquare` (default, no cutoff, `range` ignored), `Windowed` (inverse square times `KHR_lights_punctual`'s window, zero at `range`), or `Linear` (full intensity inside `rangeNear`, linear fade to zero at `range`, no inverse square - classic attenuation start/end, e.g. SC2 M3 lights). Windowed/Linear need `range > 0` and `0 <= rangeNear <= range` (else `std::invalid_argument`). The typed setters reset a light to `InverseSquare`. `getFalloff()`/`getRange()` read it back; GLSL sees `osgx_Light.falloff`/`.range` (`OSGX_LIGHT_FALLOFF_*`), evaluated by `osgx_LightAttenuation()` in `LIGHT_SAMPLE`. Python: `osgx.LightFalloff`, `LightSet.setFalloff()`.
 - `LIGHT_SAMPLE` (`osgx_SampleLight(osgx_Light, worldPos)` → `osgx_LightSample{L, radiance, toLight, sourceRadius}`) — the Material-free per-light evaluation: picks the right `*_LIGHT_RADIANCE` function for the light's type and returns the incoming light, nothing about surface response. The seam between lights and materials: `DIRECT_LIGHTING_HOOK_DEFAULT` (and `Shadow.hpp`'s shadowed variant) consume it for PBR, and a Lambert/toon/NPR shader can consume it directly with no `osgx_Material` in scope - list `LIGHT_UNIFORMS, POINT_LIGHT_RADIANCE, DIRECTIONAL_LIGHT_RADIANCE, SPOT_LIGHT_RADIANCE, LIGHT_SAMPLE` on one `#pragma osgx::light` line.
 - `OrbitLightRig` — the animated counterpart: an `osg::NodeCallback` that writes orbiting position/intensity into a `LightSet` every update traversal (for the subset of lights that should move; a `LightSet` can be shared between a static rig and an orbiting one).
 
@@ -473,7 +487,7 @@ matters here: computed explicitly per-light, as opposed to baked/prefiltered amb
 Debug visualization for `LightSet` lights — deliberately not part of `osgx::debug`
 (that's `GL_KHR_debug` integration specifically, not scene gizmos).
 
-- `LightMarkers` — an `osg::Group` of depth-tested, real scene-space markers for point/sphere/spot lights (up to `MAX_LIGHTS`), rebuilt in place every update traversal from the live `LightSet`. Three orthogonal wireframe circles for a point/sphere light (sized to `max(sourceRadius, minMarkerRadius)`); a wireframe cone (ring + spokes) for a spot light, sized by its outer cone angle and `spotConeLength`. A directional light has no position and is never drawn here.
+- `LightMarkers` — an `osg::Group` of depth-tested, real scene-space markers for point/sphere/spot lights (up to `MAX_LIGHTS`), rebuilt in place every update traversal from the live `LightSet`. Three orthogonal wireframe circles for a point/sphere light (sized to `max(sourceRadius, minMarkerRadius)`); a wireframe cone (ring + spokes) for a spot light, sized by its outer cone angle and `spotConeLength`. A light with a `Windowed`/`Linear` falloff also shows its reach, dimmer than its own marker: spheres at `range` (and `rangeNear` for `Linear`) for a point light; for a spot light the spokes run exactly `range` along the cone's edge, ending on the range sphere, plus a `rangeNear` ring for `Linear`. A directional light has no position and is never drawn here.
 - `LightGizmos` — bundles `LightMarkers` with a non-depth-tested `POST_RENDER` overlay camera for directional lights (a wireframe plane + direction arrow, sized off the target scene's bounding sphere) into one addable `osg::Group`:
   ```cpp
   auto gizmos = osgx::make_ref<osgx::LightGizmos>(lights, scene, minMarkerRadius, spotConeLength);
@@ -573,6 +587,9 @@ stateSet->setAttributeAndModes(env);
 - `setMaxSpecularMip()` — the specular mip holding roughness 1.0. The bake constructor sets the
   bake's last level; the wrap constructor defaults to the texture's last level (Khronos-style KTX2
   prefilters need `levels - 2`).
+- `operator<<(std::ostream&, const Environment&)` - one line per map (specular, diffuse, BRDF LUT):
+  size, faces, mip levels, internal format, e.g. `specular: 256x256 x6, 9 mips, RGB32F`. For logging
+  which bake a renderer got. Python: `str(environment)`.
 - GLSL (`#pragma osgx::environment`): `ENVIRONMENT_INPUTS`; `ENVIRONMENT_SAMPLE` — Material-free
   `osgx_EnvironmentSpecular(R, roughness)`, `osgx_EnvironmentIrradiance(N)`,
   `osgx_EnvironmentBRDF(NdotV, roughness)`, `osgx_EnvironmentDirection(dir)`;
@@ -878,6 +895,13 @@ textures, then a fullscreen lighting pass running the same `osgx_EvaluateEnviron
     [Shadow.hpp](#osgxshadowhpp) below).
   - `aoTexture` — multiplied into the ambient term (e.g. `SSAO`'s output).
   - `diagnostics`.
+  - `hdrOutput` — renders into `hdrTexture` (RGBA16F, the G-buffer's size; alpha = G-buffer
+    coverage, 0 where no geometry was drawn) instead of the window, for post passes to read
+    (`TonemapPass` below). Always linear HDR: `tonemap` and any `Hook::Tonemap` are ignored (the
+    hook logs a warning). `resize()` resizes it with the G-buffer.
+- The pass stays `POST_RENDER` either way: compute passes feeding `aoTexture` (GTAO, CORTAO)
+  dispatch in the main camera's render stage, after every `PRE_RENDER` camera, so post passes
+  reading `hdrTexture` use later `POST_RENDER` orders.
 - The pass binds `gbuffer.view`'s uniforms to rotate the G-buffer's view-space normal/position
   into world space (its own quad camera is `ABSOLUTE_RF`, so `osg_ViewMatrix` is identity there).
   Nothing needs updating per frame.
@@ -887,7 +911,8 @@ textures, then a fullscreen lighting pass running the same `osgx_EvaluateEnviron
   (`struct osgx_GBuffer` and `osgx_GetGBuffer(uv)`). Pass the shader source through
   `resolveShaderLibs()`. The G-buffer textures bind at the `osgx::gbuffer.*` texture-unit slots.
 - StateSet defines a custom lighting shader can import (`#pragma import_defines`): `OSGX_PBR_AO`
-  (`aoTexture` set, sampled as `aoTex`), `OSGX_PBR_NO_TONEMAP`, `OSGX_PBR_DIAGNOSTICS`,
+  (`aoTexture` set, sampled as `aoTex`), `OSGX_PBR_NO_TONEMAP` (`hdrOutput`, or `tonemap` off with
+  no Tonemap hook), `OSGX_PBR_DIAGNOSTICS`,
   `OSGX_PBR_ENVIRONMENT`.
 
 See `examples/osgx-gbuffer.cpp` for the full wiring (shadow camera, SSAO, and a per-channel
@@ -913,6 +938,77 @@ event focus disabled. It starts hidden (`nodeMask` 0).
   rendered into this frame shows undefined, camera-independent contents.
 
 Python: `osgx.TextureView`, `osgx.TextureView.Mode`.
+
+## `osgx/Tonemap.hpp`
+
+`TonemapPass::create(hdr, options)` turns a linear HDR texture (`PBRLightingPass::hdrTexture`)
+into display values in the window: a `POST_RENDER` fullscreen-quad camera at
+`TonemapPass::RENDER_ORDER` (100), `ABSOLUTE_RF`, depth test off. Per pixel:
+
+```glsl
+color = hdr.rgb + sum(layer.texture.rgb * layer.strength);
+color *= exp2(exposure);
+color = osgx_Tonemap(color);
+color = pow(color, vec3(1.0 / 2.2));
+```
+
+The curve and gamma are the lighting pass's own, so `PBRLightingPass` drawing to the window and
+`hdrOutput` + `TonemapPass` give the same image (within one 8-bit step from the RGBA16F
+intermediate).
+
+- `Options`: `exposure` (EV stops, default 0), `exposureUniform` (an existing uniform to use
+  instead - normally `Bloom::exposure`; must be a float named `TonemapPass::EXPOSURE_UNIFORM`,
+  `"osgx_exposure"`, or `create()` throws `std::invalid_argument`), `hooks` (`Hook::Tonemap` substitutes the
+  `osgx_Tonemap()` definition; default `TONEMAP_HOOK_DEFAULT`), `layers` (`{texture, strength}`
+  entries added before exposure - bloom, lens dirt; any resolution).
+- Result: `node` (the `osg::Camera`), `exposure` (live `float` uniform), `strengths` (one live
+  `float` uniform per layer).
+- Background: hdr alpha 0 means no geometry. The pass writes premultiplied alpha (`(color, 1)`
+  on geometry, `(color, 0)` elsewhere) with `ONE, ONE_MINUS_SRC_ALPHA` blending, so the window's
+  clear color shows on background pixels with the layers' tonemapped contribution added.
+- Render order: passes between lighting and tonemapping (bloom) use `POST_RENDER` orders between
+  0 and `RENDER_ORDER`; overlays drawn after tonemapping use higher ones.
+
+Python: `osgx.TonemapPass`, `osgx.TonemapPass.Options`, `osgx.TonemapPass.Layer`.
+
+## `osgx/Bloom.hpp`
+
+`Bloom::create(hdr, options)` builds the glow around bright highlights of a linear HDR texture
+(`PBRLightingPass::hdrTexture`) as a chain of fullscreen `RTT` passes (Jimenez, "Next Generation
+Post Processing in Call of Duty: Advanced Warfare", SIGGRAPH 2014):
+
+1. Prefilter (half resolution): a 13-tap downsample with Karis averaging (each 2x2 group weighted
+   by `1 / (1 + luma)`, against flickering single bright pixels), then a soft-knee bright pass -
+   luminance clamped to `maxLuminance` (hue preserved), color scaled by
+   `smoothstep(threshold, threshold + knee, luminance)`. All three test the EXPOSED color
+   (`hdr * exp2(exposure)`, what `TonemapPass` shows), so `threshold` 1 means display white
+   whatever the exposure; the output is unexposed again, and `TonemapPass` exposes it with the
+   image.
+2. `levels - 1` further 13-tap downsamples, each half the size of the last.
+3. Upsamples from the smallest level: `up[i] = mix(down[i], tent(up[i + 1]), scatter)`.
+
+- `Options`: `threshold` (1.0), `knee` (0.5; 0 = hard cut), `maxLuminance` (8.0), `levels` (5,
+  clamped so the smallest level is at least 2 pixels), `scatter` (0.7; 0 = tight, 1 = only the
+  widest level), `exposure` (0), `renderOrder` (10).
+- Result: `node` (a `Group` of the pass cameras), `texture` (half resolution, RGB16F, linear HDR),
+  live uniforms `threshold`/`knee`/`maxLuminance`/`scatter`/`exposure`, `cameras` (in render order),
+  `resize()`.
+- Every pass is `POST_RENDER`, at `renderOrder`, `renderOrder + 1`, ... (`2 * levels - 1` passes),
+  between the lighting pass (0) and `TonemapPass::RENDER_ORDER`.
+- Strength is not a bloom option: composite `texture` as a `TonemapPass::Layer`. The upsample
+  blend keeps the bright pass's brightness, so strength 1 adds all above-threshold energy back.
+
+```cpp
+auto lighting = osgx::PBRLightingPass::create(gbuffer, {.environment=env, .hdrOutput=true});
+auto bloom = osgx::Bloom::create(lighting.hdrTexture, {.exposure=2.0f});
+// One exposure uniform for both: the bloom threshold follows the image's exposure.
+auto tonemap = osgx::TonemapPass::create(
+	lighting.hdrTexture, {.exposureUniform=bloom.exposure, .layers={{bloom.texture, 0.3f}}}
+);
+```
+
+See `examples/osgx-bloom.cpp` for the whole chain with every value in ImGui (and views of the
+bloom texture and the HDR input). Python: `osgx.Bloom`, `osgx.Bloom.Options`.
 
 ## Namespaces
 

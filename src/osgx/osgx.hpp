@@ -7,6 +7,7 @@
 #include "Callbacks.hpp"
 #include "Picking.hpp"
 #include "Manipulators.hpp"
+#include "Viewpoint.hpp"
 #include "CameraActions.hpp"
 #include "Grid.hpp"
 #include "PixelText.hpp"
@@ -32,3 +33,5 @@
 #include "PBRDeferred.hpp"
 #include "PBRScene.hpp"
 #include "TextureView.hpp"
+#include "Tonemap.hpp"
+#include "Bloom.hpp"

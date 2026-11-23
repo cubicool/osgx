@@ -82,3 +82,52 @@ def test_light_set_rejects_out_of_range_index():
 
 	with pytest.raises(IndexError):
 		lights.setPosition(osgx.MAX_LIGHTS, osg.Vec3(), 1.0)
+
+
+def test_light_set_falloff_defaults_and_round_trip():
+	lights = osgx.LightSet()
+
+	lights.setSpot(0, osg.Vec3(), osg.Vec3(0.0, 0.0, -1.0), osg.Vec3(1.0, 1.0, 1.0), 2.0, 0.6, 0.9)
+
+	assert lights.getFalloff(0) == osgx.LightFalloff.InverseSquare
+	assert lights.getRange(0) == osg.Vec2(0.0, 0.0)
+
+	lights.setFalloff(0, osgx.LightFalloff.Linear, 6.5, 3.75)
+
+	assert lights.getFalloff(0) == osgx.LightFalloff.Linear
+	assert lights.getRange(0) == osg.Vec2(3.75, 6.5)
+	# Only the falloff changed.
+	assert lights.getType(0) == osgx.LightType.Spot
+	assert lights.getPosIntensity(0).w == 2.0
+
+	lights.setFalloff(0, osgx.LightFalloff.Windowed, 10.0)
+
+	assert lights.getFalloff(0) == osgx.LightFalloff.Windowed
+	assert lights.getRange(0) == osg.Vec2(0.0, 10.0)
+
+
+def test_light_set_typed_setters_reset_falloff():
+	lights = osgx.LightSet()
+
+	lights.setPoint(0, osg.Vec3(), osg.Vec3(1.0, 1.0, 1.0), 1.0)
+	lights.setFalloff(0, osgx.LightFalloff.Linear, 5.0, 1.0)
+	lights.setPoint(0, osg.Vec3(), osg.Vec3(1.0, 1.0, 1.0), 1.0)
+
+	assert lights.getFalloff(0) == osgx.LightFalloff.InverseSquare
+	assert lights.getRange(0) == osg.Vec2(0.0, 0.0)
+
+
+@pytest.mark.parametrize("range_, range_near", ((0.0, 0.0), (-1.0, 0.0), (5.0, 6.0), (5.0, -1.0)))
+def test_light_set_rejects_invalid_range(range_, range_near):
+	lights = osgx.LightSet()
+
+	with pytest.raises(ValueError):
+		lights.setFalloff(0, osgx.LightFalloff.Linear, range_, range_near)
+
+
+def test_light_set_inverse_square_ignores_range():
+	lights = osgx.LightSet()
+
+	lights.setFalloff(0, osgx.LightFalloff.InverseSquare)
+
+	assert lights.getFalloff(0) == osgx.LightFalloff.InverseSquare

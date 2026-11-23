@@ -87,6 +87,19 @@ void bind_light(py::module_& m) {
 		.value("Spot", osgx::LightType::Spot)
 	;
 
+	py::enum_<osgx::LightFalloff>(
+		m,
+		"LightFalloff",
+		"How a point/spot light's intensity falls off with distance. InverseSquare: 1/d^2, no "
+		"cutoff (the default). Windowed: 1/d^2 times KHR_lights_punctual's window, zero at "
+		"range. Linear: full intensity inside rangeNear, linear fade to zero at range, no 1/d^2 "
+		"(classic attenuation start/end, e.g. SC2 M3 lights)."
+	)
+		.value("InverseSquare", osgx::LightFalloff::InverseSquare)
+		.value("Windowed", osgx::LightFalloff::Windowed)
+		.value("Linear", osgx::LightFalloff::Linear)
+	;
+
 	py::class_<osgx::LightSet, osg::StateAttribute, osg::ref_ptr<osgx::LightSet>>(
 		m,
 		"LightSet",
@@ -134,6 +147,17 @@ void bind_light(py::module_& m) {
 			"Enables or disables an already-configured light without changing its data."
 		)
 		.def(
+			"setFalloff",
+			&osgx::LightSet::setFalloff,
+			"index"_a,
+			"falloff"_a,
+			"range"_a=0.0f,
+			"rangeNear"_a=0.0f,
+			"Sets light `index`'s LightFalloff, leaving everything else untouched. Windowed/Linear "
+			"need range > 0 and 0 <= rangeNear <= range (ValueError otherwise). setPoint()/setSpot()/"
+			"setDirectional() reset a light to InverseSquare."
+		)
+		.def(
 			"setPosition", &osgx::LightSet::setPosition, "index"_a, "position"_a, "intensity"_a,
 			"Sets only light `index`'s position/intensity, leaving color/type/direction/"
 			"spotAngles/sourceRadius untouched - the primitive OrbitLightRig uses to animate an "
@@ -153,6 +177,8 @@ void bind_light(py::module_& m) {
 		.def("getDirection", &osgx::LightSet::getDirection, "index"_a, "Returns light `index`'s ray travel direction.")
 		.def("getSpotAngles", &osgx::LightSet::getSpotAngles, "index"_a, "Returns light `index`'s (cos(inner), cos(outer)) cone angles.")
 		.def("getSourceRadius", &osgx::LightSet::getSourceRadius, "index"_a, "Returns light `index`'s physical source radius (0 = ideal point/spot).")
+		.def("getFalloff", &osgx::LightSet::getFalloff, "index"_a, "Returns light `index`'s LightFalloff.")
+		.def("getRange", &osgx::LightSet::getRange, "index"_a, "Returns light `index`'s (rangeNear, range).")
 	;
 
 	py::class_<

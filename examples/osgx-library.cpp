@@ -107,14 +107,6 @@ std::filesystem::path findModelFile(std::string_view filename) {
 	);
 }
 
-std::filesystem::path findEnvironmentManifest(std::string_view filename) {
-	if(auto path = osgx::findDataFile(filename); !path.empty()) return path;
-
-	const std::filesystem::path requested(filename);
-
-	return osgx::findDataFile(requested.stem().string(), {"env/{}.gltf"});
-}
-
 void printSlots(osgx::Library& lib, const char* title) {
 	std::cout << title << std::endl;
 
@@ -162,9 +154,9 @@ int main(int argc, char** argv) {
 	osg::ref_ptr<osgx::Environment> environment;
 
 	if(!envPath.empty()) {
-		const auto manifest = findEnvironmentManifest(envPath);
+		const auto manifest = osgx::gltf::findEnvironment(envPath);
 
-		if(!manifest.empty()) environment = osgx::gltf::loadEnvironment(manifest.string());
+		if(!manifest.empty()) environment = osgx::gltf::loadEnvironment(manifest);
 
 		if(!environment) {
 			std::cerr << "Failed to load environment " << envPath << std::endl;

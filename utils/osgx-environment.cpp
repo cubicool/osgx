@@ -11,6 +11,7 @@
 // an HDR-independent artifact beside every environment.
 
 #include "osgx/GGXPrefilter.hpp"
+#include "osgx/Headless.hpp"
 #include "osgx/LambertianBake.hpp"
 #include "osgx/Library.hpp"
 #include "osgx/Warnings.hpp"
@@ -36,6 +37,7 @@ OSGX_ENABLE_WARNINGS
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -607,7 +609,24 @@ int main(int argc, char* argv[]) {
 
 	osgViewer::Viewer viewer;
 
-	viewer.setUpViewInWindow(0, 0, 128, 128);
+	// Every bake pass is a PRE_RENDER FBO camera, so the master camera only needs a context: an
+	// offscreen pbuffer, no window. Its size is irrelevant.
+	try {
+		const auto context = osgx::headless::attach(viewer, 16, 16);
+
+		OSG_NOTICE
+			<< "osgx-environment: GPU bake ("
+			<< (context.backend == osgx::headless::Backend::EGL ? "EGL" : "native") << " pbuffer)"
+			<< std::endl
+		;
+	}
+
+	catch(const std::exception& exception) {
+		OSG_WARN << "osgx-environment: no offscreen GL context (" << exception.what() << ")" << std::endl;
+
+		return 1;
+	}
+
 	viewer.setSceneData(root);
 	// Both cube readbacks live on the outer camera so every PRE_RENDER face pass has completed.
 	viewer.getCamera()->addPostDrawCallback(specular.readback);

@@ -12,6 +12,8 @@ OSGX_DISABLE_WARNINGS
 
 OSGX_ENABLE_WARNINGS
 
+#include <sstream>
+
 namespace osgx_python {
 
 void bind_environment(py::module_& m) {
@@ -109,6 +111,18 @@ void bind_environment(py::module_& m) {
 			"bakeRoot", &osgx::Environment::getBakeRoot,
 			"PRE_RENDER passes still populating a texture; add to a rendered scene graph. None when "
 			"nothing needs baking."
+		)
+		.def(
+			"__str__",
+			[](const osgx::Environment& self) {
+				std::ostringstream text;
+
+				text << self;
+
+				return text.str();
+			},
+			"The specular map, diffuse map and BRDF LUT, one line each: size, face count, mip levels "
+			"and internal format (C++ operator<<)."
 		)
 	;
 }

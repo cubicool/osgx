@@ -58,6 +58,12 @@ a `Context` containing the valid `osg::GraphicsContext` and the backend actually
 `context.graphicsContext` to a camera and configure its viewport/projection before realizing the
 viewer. `samples=std::nullopt` inherits `osg::DisplaySettings`; zero disables MSAA.
 
+`attach(viewer, width, height, samples, backend)` does both for a whole viewer: a `createContext()`
+pbuffer on the master camera, a `width x height` viewport, a 30-degree perspective projection, and
+`SingleThreaded`, so each `viewer.frame()` renders offscreen with no window. `run()` uses it, as
+does `utils/osgx-environment`'s GPU bake (whose passes are all PRE_RENDER FBO cameras). Throws
+`std::runtime_error` like `createContext()`. Python: `osgx.headless.attach(viewer, width, height)`.
+
 ## Python
 
 The Python module exposes the context-creation portion as `osgx.headless`:

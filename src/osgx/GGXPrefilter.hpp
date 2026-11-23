@@ -48,7 +48,7 @@ private:
 struct GGXPrefilter {
 	// TODO: If these can't be NEGATIVE, they need to be OTHER TYPES than `int`!
 	struct Options {
-		int prefilterSize = 128;
+		int prefilterSize = 256;
 		int sampleCount = 1024;
 		int maxFrames = 8;
 		int readbackFrame = 2;

@@ -46,7 +46,20 @@ Options readArguments(osg::ArgumentParser& arguments);
 
 // Create an offscreen pbuffer. AUTO selects EGL when osgx was built with OSGX_EGL and otherwise
 // uses OSG's native pbuffer implementation. samples overrides DisplaySettings when supplied.
+// Throws std::runtime_error if no context can be created.
 Context createContext(
+	int width,
+	int height,
+	std::optional<unsigned int> samples=std::nullopt,
+	Backend backend=Backend::AUTO
+);
+
+// Makes viewer render offscreen with no window: a createContext() pbuffer on its master camera, a
+// width x height viewport, a 30-degree perspective projection, and SingleThreaded (so each
+// viewer.frame() renders before returning). Call before viewer.realize(). Throws like
+// createContext().
+Context attach(
+	osgViewer::Viewer& viewer,
 	int width,
 	int height,
 	std::optional<unsigned int> samples=std::nullopt,

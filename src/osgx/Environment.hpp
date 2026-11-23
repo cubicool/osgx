@@ -20,6 +20,7 @@ OSGX_DISABLE_WARNINGS
 OSGX_ENABLE_WARNINGS
 
 #include <array>
+#include <iosfwd>
 
 namespace osgx {
 
@@ -157,8 +158,6 @@ osgx_EnvironmentLight osgx_EvaluateEnvironment(osgx_Material mat, vec3 N, vec3 V
 class Environment: public osg::StateAttribute {
 	public:
 		struct BakeOptions {
-			BakeOptions() { specular.prefilterSize = 256; }
-
 			GGXPrefilter::Options specular;
 			LambertianBake::Options diffuse;
 			int lutSize = 1024;
@@ -262,6 +261,11 @@ class Environment: public osg::StateAttribute {
 		mutable std::array<unsigned int, 3> _units{};
 		mutable std::once_flag _unitsResolved;
 };
+
+// Writes the specular map, diffuse map and BRDF LUT as one line each: size, face count, mip levels
+// and internal format, e.g. "specular: 256x256 x6, 9 mips, RGB32F". Lines are separated by '\n',
+// with no trailing newline.
+std::ostream& operator<<(std::ostream& output, const Environment& environment);
 
 // The `#pragma osgx::environment` catalog (ENVIRONMENT_INPUTS, ENVIRONMENT_SAMPLE,
 // ENVIRONMENT_LIGHTING) is registered by osgx::Library and expanded by resolveShaderLibs()

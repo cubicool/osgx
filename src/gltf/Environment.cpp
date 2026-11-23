@@ -10,6 +10,7 @@ OSGX_ENABLE_WARNINGS
 
 #include "osgx/gltf/Environment.hpp"
 
+#include "osgx/Core.hpp"
 #include "osgx/GGXPrefilter.hpp"
 #include "osgx/IBL.hpp"
 #include "osgx/PBR.hpp"
@@ -29,6 +30,8 @@ OSGX_ENABLE_WARNINGS
 
 #include <filesystem>
 #include <fstream>
+#include <span>
+#include <sstream>
 
 // ================================================================================================
 // The osgx_environment manifest loader: a glTF-shaped JSON document declaring pre-baked
@@ -190,15 +193,47 @@ osg::ref_ptr<osgx::Environment> loadEnvironment(const std::string& manifestPath)
 
 	if(environment) {
 		OSG_NOTICE
-			<< "osgx::gltf::loadEnvironment: loaded pre-baked environment manifest \"" << manifestPath
+			<< "osgx::gltf::loadEnvironment: loaded pre-baked environment manifest \""
+			<< std::filesystem::absolute(manifestPath).lexically_normal().string()
 			<< "\" (specular=\"" << manifest.specular.uri
 			<< "\", diffuse=\"" << manifest.diffuse.uri
 			<< "\", brdfLUT=\"" << brdfLUT << "\")"
 			<< std::endl
 		;
+
+		std::ostringstream summary;
+
+		summary << *environment;
+
+		std::istringstream lines(summary.str());
+
+		for(std::string line; std::getline(lines, line);) OSG_NOTICE << "  " << line << std::endl;
 	}
 
 	return environment;
+}
+
+std::string findEnvironment(const std::string& name) {
+	// osgDB::findDataFile() searches OSG_FILE_PATH before the working directory, so a path that
+	// exists as given is checked here first.
+	std::filesystem::path path(name);
+
+	if(path.extension() != ".gltf") path += ".gltf";
+
+	if(!std::filesystem::is_regular_file(path)) {
+		path = osgx::findDataFile(name, std::span<const std::string>(), "gltf");
+
+		// findDataFile() appends the suffix before substituting "{}".
+		if(path.empty()) {
+			const std::string stem = std::filesystem::path(name).stem().string();
+
+			path = osgx::findDataFile(stem, {"env/{}"}, "gltf");
+		}
+	}
+
+	if(path.empty()) return {};
+
+	return std::filesystem::absolute(path).lexically_normal().string();
 }
 
 }

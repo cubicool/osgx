@@ -65,7 +65,16 @@ osg::ref_ptr<osgx::Environment> loadEnvironment(
 );
 
 // Loads the first environment declared by the `osgx_environment` manifest at `manifestPath`,
-// resolving URIs against the manifest's directory.
+// resolving URIs against the manifest's directory. Logs (OSG_NOTICE) the manifest's absolute path
+// and the Environment (operator<<).
 osg::ref_ptr<osgx::Environment> loadEnvironment(const std::string& manifestPath);
+
+// Finds an `osgx_environment` manifest (.gltf; the extension is added when missing): `name` as a
+// path that exists (absolute, or relative to the working directory), else `name` through
+// osgx::findDataFile() (OSG_FILE_PATH, then the working directory), else "env/<stem>.gltf" the same
+// way - the layout osgx-environment bakes into (e.g. OSG_FILE_PATH's OpenSceneGraph-Data/env). So
+// "papermill", "papermill.gltf" and "env/papermill.gltf" all find the same bake. Returns the
+// absolute path, or an empty string if nothing matches.
+std::string findEnvironment(const std::string& name);
 
 }

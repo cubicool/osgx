@@ -28,6 +28,8 @@ PYBIND11_MODULE(osgx, m) {
 	// actually needed anything X11-specific) - see ext/python/osgx-cursor.cpp.
 	osgx_python::bind_cursor(m);
 	osgx_python::bind_pbr(m);
+	osgx_python::bind_tonemap(m);
+	osgx_python::bind_bloom(m);
 	osgx_python::bind_light(m);
 
 	// Registered before bind_shadow(): ShadowMap.cubeCapture is a CaptureCubeMap field, so

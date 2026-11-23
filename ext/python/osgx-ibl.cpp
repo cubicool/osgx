@@ -104,7 +104,7 @@ void bind_ibl(py::module_& m) {
 	)
 		.def(
 			py::init<>(),
-			"Constructs default options (prefilterSize=128, sampleCount=1024, fireflyClamp=8.0, "
+			"Constructs default options (prefilterSize=256, sampleCount=1024, fireflyClamp=8.0, "
 			"maxFrames=8, readbackFrame=2, syncReadback=True)."
 		)
 		.def_readwrite(

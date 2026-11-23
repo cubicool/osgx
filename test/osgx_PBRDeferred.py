@@ -83,3 +83,30 @@ def test_gbuffer_view_follows_viewer_camera(monkeypatch):
 
 		assert_matrix_close(gbuffer.view.viewMatrix, viewer.camera.viewMatrix)
 		assert_matrix_close(gbuffer.view.viewInverse.value, osg.Matrixd.inverse(viewer.camera.viewMatrix))
+
+def test_lighting_pass_draws_to_the_window_by_default():
+	gbuffer = osgx.PBRGBuffer.create(make_sphere(), W, H)
+	lighting = osgx.PBRLightingPass.create(gbuffer)
+
+	assert lighting.hdrTexture is None
+	assert lighting.node.renderOrder[0] == osg.Camera.RenderOrder.POST_RENDER
+
+	# No-op without an offscreen target.
+	lighting.resize(W * 2, H * 2)
+
+def test_lighting_pass_hdr_output():
+	gbuffer = osgx.PBRGBuffer.create(make_sphere(), W, H)
+	lighting = osgx.PBRLightingPass.create(gbuffer, osgx.PBRLightingPass.Options(hdrOutput=True))
+
+	assert lighting.valid()
+	assert lighting.hdrTexture is not None
+	assert lighting.hdrTexture.size == (W, H)
+	# POST_RENDER even offscreen: GTAO/CORTAO compute dispatches run before it.
+	assert lighting.node.renderOrder[0] == osg.Camera.RenderOrder.POST_RENDER
+	assert lighting.node.renderTargetImplementation[0] == osg.Camera.FRAME_BUFFER_OBJECT
+	# Linear HDR regardless of `tonemap` (True by default).
+	assert "OSGX_PBR_NO_TONEMAP" in lighting.node.stateSet.defines
+
+	lighting.resize(W * 2, H * 2)
+
+	assert lighting.hdrTexture.size == (W * 2, H * 2)

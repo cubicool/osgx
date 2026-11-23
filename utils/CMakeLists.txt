@@ -21,7 +21,6 @@ if(OSGX_BUILD_GLTF)
 	)
 
 	osgx_compile_options(osgx-gltf-viewer)
-	target_include_directories(osgx-gltf-viewer PRIVATE "${PROJECT_SOURCE_DIR}/ext/tinygltf")
 	target_link_libraries(osgx-gltf-viewer PRIVATE osgx::gltf)
 
 	# HDR equirectangular image -> complete static PBR/IBL environment bundle: two cubemaps, a

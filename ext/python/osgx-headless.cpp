@@ -53,6 +53,20 @@ void bind_headless(py::module_& m_headless) {
 		"0 disables MSAA and a positive value requests that many samples. Raises RuntimeError when "
 		"the requested context cannot be created."
 	);
+
+	m_headless.def(
+		"attach",
+		&osgx::headless::attach,
+		"viewer"_a,
+		"width"_a,
+		"height"_a,
+		"samples"_a=std::nullopt,
+		"backend"_a=osgx::headless::Backend::AUTO,
+		"Make an osgViewer.Viewer render offscreen with no window: a createContext() pbuffer on its "
+		"master camera, a width x height viewport, a 30-degree perspective projection, and "
+		"SingleThreaded. Call before realizing the viewer. Returns the Context; raises RuntimeError "
+		"like createContext()."
+	);
 }
 
 }

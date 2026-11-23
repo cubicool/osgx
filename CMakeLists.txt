@@ -269,6 +269,8 @@ add_library(osgx SHARED
 	src/Skinning.cpp
 	src/SSAO.cpp
 	src/TextureView.cpp
+	src/Tonemap.cpp
+	src/Bloom.cpp
 	# src/TemporalEdge.cpp
 )
 add_library(osgx::osgx ALIAS osgx)
@@ -313,6 +315,9 @@ target_sources(osgx PUBLIC
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/Shader.hpp>"
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/Skinning.hpp>"
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/TextureView.hpp>"
+	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/Tonemap.hpp>"
+	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/Bloom.hpp>"
+	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/Viewpoint.hpp>"
 	# "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/TemporalEdge.hpp>"
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/Debug.hpp>"
 	"$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/osgx/debug/Annotation.hpp>"
@@ -633,6 +638,8 @@ if(OSGX_BUILD_PYTHON AND Python3_Development.Module_FOUND)
 		"ext/python/osgx-rtt.cpp"
 		"ext/python/osgx-textureview.cpp"
 		"ext/python/osgx-pbr.cpp"
+		"ext/python/osgx-tonemap.cpp"
+		"ext/python/osgx-bloom.cpp"
 		"ext/python/osgx-light.cpp"
 		"ext/python/osgx-capturecubemap.cpp"
 		"ext/python/osgx-shadow.cpp"

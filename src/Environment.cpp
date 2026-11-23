@@ -14,23 +14,102 @@ OSGX_DISABLE_WARNINGS
 #  define GL_RGB32F 0x8815
 #endif
 
+#ifndef GL_RGBA32F
+#  define GL_RGBA32F 0x8814
+#endif
+
+#ifndef GL_RGB16F
+#  define GL_RGB16F 0x881B
+#endif
+
+#ifndef GL_RGBA16F
+#  define GL_RGBA16F 0x881A
+#endif
+
+#ifndef GL_RG16F
+#  define GL_RG16F 0x822F
+#endif
+
 OSGX_ENABLE_WARNINGS
 
+#include <ios>
+#include <ostream>
+#include <sstream>
 #include <stdexcept>
 
 namespace osgx {
 
 namespace {
 
-float lastMipLevel(const osg::TextureCubeMap* texture) {
-	if(!texture) return 0.0f;
+// Levels the texture holds: its own count (rendered/allocated mips) or its image's (loaded mips),
+// whichever is larger. 1 for no mipmaps, 0 for no texture. A template because osg::Texture has no
+// getNumMipmapLevels(); each concrete type (Texture2D, TextureCubeMap, ...) declares its own.
+template<typename TextureType>
+unsigned int mipLevelCount(const TextureType* texture) {
+	if(!texture) return 0;
 
 	unsigned int levels = texture->getNumMipmapLevels();
 
 	if(const osg::Image* image = texture->getImage(0); image && image->getNumMipmapLevels() > levels)
 		levels = image->getNumMipmapLevels();
 
+	return levels > 1 ? levels : 1;
+}
+
+float lastMipLevel(const osg::TextureCubeMap* texture) {
+	const unsigned int levels = mipLevelCount(texture);
+
 	return levels > 1 ? static_cast<float>(levels - 1) : 0.0f;
+}
+
+std::string formatName(GLint format) {
+	switch(format) {
+		case GL_RGB: return "RGB";
+		case GL_RGBA: return "RGBA";
+		case GL_RGB8: return "RGB8";
+		case GL_RGBA8: return "RGBA8";
+		case GL_RG16F: return "RG16F";
+		case GL_RGB16F: return "RGB16F";
+		case GL_RGBA16F: return "RGBA16F";
+		case GL_RGB32F: return "RGB32F";
+		case GL_RGBA32F: return "RGBA32F";
+	}
+
+	std::ostringstream name;
+
+	name << "0x" << std::hex << format;
+
+	return name.str();
+}
+
+// "<label>: WxH xFACES, N mips, FORMAT" from the texture's first image if it has one (loaded),
+// else from its allocated size and internal format (rendered).
+template<typename TextureType>
+void writeTexture(
+	std::ostream& output,
+	const char* label,
+	const TextureType* texture,
+	unsigned int faces
+) {
+	output << label << ": ";
+
+	if(!texture) {
+		output << "none";
+
+		return;
+	}
+
+	const osg::Image* image = texture->getImage(0);
+	const int width = image ? image->s() : texture->getTextureWidth();
+	const int height = image ? image->t() : texture->getTextureHeight();
+	const GLint format = image ? image->getInternalTextureFormat() : texture->getInternalFormat();
+	const unsigned int mips = mipLevelCount(texture);
+
+	output << width << "x" << height;
+
+	if(faces > 1) output << " x" << faces;
+
+	output << ", " << mips << (mips == 1 ? " mip, " : " mips, ") << formatName(format);
 }
 
 // Valid and bindable, never sampled meaningfully: stands in until setSpecularMap() replaces it.
@@ -254,6 +333,16 @@ void Environment::setSpecularMap(osg::TextureCubeMap* specularMap, float maxSpec
 
 void Environment::setDiffuseMap(osg::TextureCubeMap* diffuseMap) {
 	_diffuseMap = diffuseMap;
+}
+
+std::ostream& operator<<(std::ostream& output, const Environment& environment) {
+	writeTexture(output, "specular", environment.getSpecularMap(), 6);
+	output << '\n';
+	writeTexture(output, "diffuse", environment.getDiffuseMap(), 6);
+	output << '\n';
+	writeTexture(output, "brdfLUT", environment.getBRDFLUT(), 1);
+
+	return output;
 }
 
 void Environment::setMaxSpecularMip(float maxSpecularMip) {

@@ -8,6 +8,7 @@
 // pay their parse cost, even ones that never touch glTF at all.
 #ifdef OSGX_GLTF
 
+#include "osgx/gltf/Camera.hpp"
 #include "osgx/gltf/Environment.hpp"
 #include "osgx/gltf/Reader.hpp"
 #include "osgx/gltf/SDF.hpp"
@@ -829,6 +830,73 @@ void bind_gltf(py::module_& m_gltf) {
 		"Loads a pre-baked osgx_environment manifest as an osgx.Environment, rotated by "
 		"KHRONOS_ENVIRONMENT_ROTATION. Returns None (and logs) on failure. Add its bakeRoot to the "
 		"scene graph if not None."
+	);
+
+	m_gltf.def(
+		"findEnvironment",
+		[](const std::string& name) -> py::object {
+			const std::string path = osgx::gltf::findEnvironment(name);
+
+			if(path.empty()) return py::none();
+
+			return py::str(path);
+		},
+		"name"_a,
+		"Finds an osgx_environment manifest (.gltf): `name` as given (relative to the working "
+		"directory or OSG_FILE_PATH), else \"env/<stem>.gltf\". Returns the absolute path, or None "
+		"if nothing matches."
+	);
+
+	py::class_<osgx::gltf::Camera>(
+		m_gltf,
+		"Camera",
+		"A glTF perspective camera in OSG's Z-up basis, as read/written by loadCamera()/"
+		"saveCamera() (the Khronos glTF-Sample-Viewer camera export format). A glTF camera has "
+		"no focus distance, so viewpoint.center is one unit in front of the eye; use "
+		"Viewpoint.withPivot() before handing it to an orbit-style manipulator."
+	)
+		.def(py::init<>())
+		.def(
+			py::init([](
+				const osgx::Viewpoint& viewpoint,
+				double fovy,
+				double aspectRatio,
+				double zNear,
+				double zFar
+			) {
+				return osgx::gltf::Camera{viewpoint, fovy, aspectRatio, zNear, zFar};
+			}),
+			"viewpoint"_a,
+			"fovy"_a=45.0,
+			"aspectRatio"_a=1.0,
+			"zNear"_a=0.1,
+			"zFar"_a=1000.0
+		)
+		.def_readwrite("viewpoint", &osgx::gltf::Camera::viewpoint, "The pose (osgx.Viewpoint).")
+		.def_readwrite("fovy", &osgx::gltf::Camera::fovy, "Vertical field of view, degrees.")
+		.def_readwrite("aspectRatio", &osgx::gltf::Camera::aspectRatio)
+		.def_readwrite("zNear", &osgx::gltf::Camera::zNear)
+		.def_readwrite("zFar", &osgx::gltf::Camera::zFar)
+		.def("getViewMatrix", &osgx::gltf::Camera::getViewMatrix)
+		.def("getProjectionMatrix", &osgx::gltf::Camera::getProjectionMatrix)
+	;
+
+	m_gltf.def(
+		"loadCamera",
+		&osgx::gltf::loadCamera,
+		"path"_a,
+		"Reads a camera from a .gltf/.glb: the first node with a `camera`, placed by a `matrix` "
+		"(TRS nodes are rejected), referencing a perspective camera with yfov, aspectRatio, znear "
+		"and a finite zfar. Returns None (and logs) otherwise."
+	);
+
+	m_gltf.def(
+		"saveCamera",
+		&osgx::gltf::saveCamera,
+		"path"_a,
+		"camera"_a,
+		"Writes `camera` as a minimal .gltf that loadCamera() and the Khronos glTF-Sample-Viewer "
+		"read, with 17 significant digits. Returns False (and logs) on failure."
 	);
 
 	py::class_<osgx::gltf::SimplePlayer>(

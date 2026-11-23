@@ -4,6 +4,7 @@
 #include "osgx/Grid.hpp"
 #include "osgx/Manipulators.hpp"
 #include "osgx/Shader.hpp"
+#include "osgx/Viewpoint.hpp"
 
 namespace osgx_python {
 
@@ -730,7 +731,9 @@ void bind_core(py::module_& m) {
 	py::class_<osgx::Viewpoint>(
 		m,
 		"Viewpoint",
-		"An (eye, center, up) camera pose, as used by FlyToCallback's target/waypoints."
+		"An (eye, center, up) camera pose: FlyToCallback's target/waypoints, osgx.gltf.Camera's "
+		"pose, and CameraManipulator.setHomePosition()'s arguments. A view matrix does not hold "
+		"the distance to `center` (an orbit manipulator's pivot); withPivot() sets it."
 	)
 		.def(py::init([](osg::Vec3d eye, osg::Vec3d center, osg::Vec3d up) {
 			return osgx::Viewpoint{eye, center, up};
@@ -738,6 +741,28 @@ void bind_core(py::module_& m) {
 		.def_readwrite("eye", &osgx::Viewpoint::eye, "Eye (camera) position.")
 		.def_readwrite("center", &osgx::Viewpoint::center, "Look-at target position.")
 		.def_readwrite("up", &osgx::Viewpoint::up, "Up vector.")
+		.def("getViewMatrix", &osgx::Viewpoint::getViewMatrix, "The view matrix looking from eye at center.")
+		.def_static(
+			"fromViewMatrix",
+			&osgx::Viewpoint::fromViewMatrix,
+			"view"_a,
+			"distance"_a=1.0,
+			"The pose `view` encodes, with center `distance` along the view direction. `up` is the "
+			"view's own up axis (orthogonal to the view direction)."
+		)
+		.def(
+			"withPivot",
+			&osgx::Viewpoint::withPivot,
+			"pivot"_a,
+			"The same eye, direction and up, with center moved along the view ray to the point "
+			"nearest `pivot`. Unchanged if that point is not in front of the eye, or if "
+			"center == eye."
+		)
+		.def("__repr__", [](const osgx::Viewpoint& v) {
+			return "Viewpoint(eye=" + std::string(py::str(py::cast(v.eye))) +
+				", center=" + std::string(py::str(py::cast(v.center))) +
+				", up=" + std::string(py::str(py::cast(v.up))) + ")";
+		})
 	;
 
 	// osg::Callback itself is registered by pyosg (OpenSceneGraph.py/pyosg/osg/NodeCallback.cpp),

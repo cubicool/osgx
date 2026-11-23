@@ -50,11 +50,12 @@ namespace osgx {
 inline constexpr int MAX_LIGHTS = 6;
 
 // Size, in 4-byte floats, of one packed `osgx_Light` struct in LIGHT_UNIFORMS' std140 uniform
-// block below (16 floats = 64 bytes) - the C++-side stride LightSet's setters/getters index into
+// block below (20 floats = 80 bytes) - the C++-side stride LightSet's setters/getters index into
 // `lights` with. Must match the GLSL struct exactly; see LIGHT_UNIFORMS' own layout comment.
-inline constexpr std::size_t LIGHT_STRUCT_FLOATS = 16;
+inline constexpr std::size_t LIGHT_STRUCT_FLOATS = 20;
 
-// Point-light radiance: inverse-square falloff, no artificial radius cutoff, plus the resulting
+// Point-light radiance: inverse-square falloff, no radius cutoff (LightFalloff::Windowed/Linear
+// lights take osgx_LightAttenuation() in LIGHT_SAMPLE instead), plus the resulting
 // light direction `L`, both needed by DIRECT_LIGHT (PBR.hpp). `posIntensity` is world-space position
 // in .xyz and intensity in .w - the exact packing osgx::OrbitLightRig writes via
 // LightSet::setPosition() into each osgx_Light's own posIntensity field (LIGHT_UNIFORMS' buffer
@@ -84,7 +85,7 @@ vec3 osgx_PointLightRadiance(vec4 posIntensity, vec3 color, vec3 worldPos, out v
 // unrelated consumer shader's own similarly-named uniforms, matching the rest of this catalog
 // (osgx_Material, osgx_DirectLight, etc.).
 //
-// Packed layout of one osgx_Light (std140; 16 floats / 64 bytes - must match
+// Packed layout of one osgx_Light (std140; 20 floats / 80 bytes - must match
 // LIGHT_STRUCT_FLOATS and the float offsets LightSet's setters/getters use in Light.cpp):
 //   vec4  posIntensity   offset  0  (xyz = world-space position, w = intensity)
 //   vec3  color          offset 16
@@ -93,7 +94,10 @@ vec3 osgx_PointLightRadiance(vec4 posIntensity, vec3 color, vec3 worldPos, out v
 //   float sourceRadius   offset 44  (0 = ideal point/spot; >0 = "sphere" specular widening)
 //   vec2  spotAngles     offset 48  (cos(inner), cos(outer))
 //   int   enabled        offset 56  (0 = off; non-zero = contributes light)
-//   float _pad0          offset 60  (rounds the struct to a multiple of 16)
+//   float _pad0          offset 60
+//   vec2  range          offset 64  (near, far; see OSGX_LIGHT_FALLOFF_* below)
+//   int   falloff        offset 72  (OSGX_LIGHT_FALLOFF_* below; 0 = inverse square)
+//   float _pad1          offset 76  (rounds the struct to a multiple of 16)
 //
 // type/dir/sourceRadius/spotAngles are additive - a caller that only ever calls setPoint() with
 // sourceRadius=0 gets exactly today's point-light behavior. A per-light `type` (LightType in C++
@@ -108,6 +112,9 @@ inline constexpr const char* LIGHT_UNIFORMS = R"GLSL(
 #define OSGX_LIGHT_TYPE_POINT 0
 #define OSGX_LIGHT_TYPE_DIRECTIONAL 1
 #define OSGX_LIGHT_TYPE_SPOT 2
+#define OSGX_LIGHT_FALLOFF_INVERSE_SQUARE 0
+#define OSGX_LIGHT_FALLOFF_WINDOWED 1
+#define OSGX_LIGHT_FALLOFF_LINEAR 2
 
 struct osgx_Light {
 	vec4 posIntensity;
@@ -118,6 +125,9 @@ struct osgx_Light {
 	vec2 spotAngles;
 	int enabled;
 	float _pad0;
+	vec2 range;
+	int falloff;
+	float _pad1;
 };
 
 layout(std140, binding = @osgx::light@) uniform osgx_LightBuffer {
@@ -175,6 +185,26 @@ struct osgx_LightSample {
 	float sourceRadius;
 };
 
+// Distance attenuation of a point/spot light with a WINDOWED or LINEAR falloff (see LightFalloff),
+// at squared distance `dist2`. INVERSE_SQUARE lights never reach this: osgx_SampleLight() keeps
+// them on osgx_PointLightRadiance()/osgx_SpotLightRadiance().
+float osgx_LightAttenuation(osgx_Light light, float dist2) {
+	float rangeFar = light.range.y;
+
+	if(light.falloff == OSGX_LIGHT_FALLOFF_WINDOWED) {
+		// KHR_lights_punctual's recommended window: zero at rangeFar, ~1 well inside it.
+		float ratio = dist2 / (rangeFar * rangeFar);
+		float window = clamp(1.0 - ratio * ratio, 0.0, 1.0);
+
+		return window * window / dist2;
+	}
+
+	// LINEAR: 1 inside range.x, falling linearly to 0 at range.y, no inverse square.
+	float rangeNear = light.range.x;
+
+	return clamp((rangeFar - sqrt(dist2)) / max(rangeFar - rangeNear, 1e-4), 0.0, 1.0);
+}
+
 osgx_LightSample osgx_SampleLight(osgx_Light light, vec3 worldPos) {
 	osgx_LightSample s;
 
@@ -187,7 +217,22 @@ osgx_LightSample osgx_SampleLight(osgx_Light light, vec3 worldPos) {
 		return s;
 	}
 
-	if(light.type == OSGX_LIGHT_TYPE_SPOT) {
+	s.toLight = light.posIntensity.xyz - worldPos;
+
+	if(light.falloff != OSGX_LIGHT_FALLOFF_INVERSE_SQUARE) {
+		float dist2 = max(dot(s.toLight, s.toLight), 1e-4);
+
+		s.L = s.toLight * inversesqrt(dist2);
+		s.radiance = light.color * light.posIntensity.w * osgx_LightAttenuation(light, dist2);
+
+		if(light.type == OSGX_LIGHT_TYPE_SPOT) {
+			float cone = dot(-s.L, normalize(light.dir));
+
+			s.radiance *= smoothstep(light.spotAngles.y, light.spotAngles.x, cone);
+		}
+	}
+
+	else if(light.type == OSGX_LIGHT_TYPE_SPOT) {
 		s.radiance = osgx_SpotLightRadiance(
 			light.posIntensity, light.color, light.dir, light.spotAngles, worldPos, s.L
 		);
@@ -197,7 +242,6 @@ osgx_LightSample osgx_SampleLight(osgx_Light light, vec3 worldPos) {
 		s.radiance = osgx_PointLightRadiance(light.posIntensity, light.color, worldPos, s.L);
 	}
 
-	s.toLight = light.posIntensity.xyz - worldPos;
 	s.sourceRadius = light.sourceRadius;
 
 	return s;
@@ -317,6 +361,18 @@ enum class LightType: int {
 	Spot = 2
 };
 
+// How a point or spot light's intensity falls off with distance (LIGHT_UNIFORMS' `falloff` and
+// `range` fields; OSGX_LIGHT_FALLOFF_* in GLSL). Directional lights ignore it.
+//   InverseSquare - 1/d^2 with no cutoff (the default; `range` is ignored).
+//   Windowed      - 1/d^2 times KHR_lights_punctual's window, reaching zero at range.far.
+//   Linear        - full intensity inside range.near, linear fade to zero at range.far, no 1/d^2
+//                   (classic game/DCC "attenuation start/end", e.g. SC2's M3 lights).
+enum class LightFalloff: int {
+	InverseSquare = 0,
+	Windowed = 1,
+	Linear = 2
+};
+
 // The static-position counterpart to OrbitLightRig below: one StateAttribute that owns the
 // LIGHT_UNIFORMS uniform block's buffer and binds it at the "osgx::light" slot. Every slot starts
 // disabled; setPoint()/setDirectional()/setSpot() configure and enable one. A caller wiring a fixed rig
@@ -386,6 +442,17 @@ struct LightSet: public osg::StateAttribute {
 	// methods enable their slot.
 	void setEnabled(std::size_t index, bool enabled) const;
 
+	// Sets light `index`'s distance falloff (see LightFalloff), leaving everything else untouched.
+	// For Windowed/Linear, `range` must be > 0 and 0 <= `rangeNear` <= `range` (Linear only uses
+	// rangeNear); otherwise throws std::invalid_argument. setPoint()/setSpot()/setDirectional()
+	// reset a light to InverseSquare, so reconfiguring a slot never keeps an old range.
+	void setFalloff(
+		std::size_t index,
+		LightFalloff falloff,
+		float range=0.0f,
+		float rangeNear=0.0f
+	) const;
+
 	// Sets ONLY a light's posIntensity field, leaving color/type/dir/spotAngles/sourceRadius
 	// untouched - the one primitive OrbitLightRig below needs to animate a light already
 	// configured via setPoint/setSpot, without re-specifying everything else every frame.
@@ -401,6 +468,8 @@ struct LightSet: public osg::StateAttribute {
 	osg::Vec3 getDirection(std::size_t index) const;
 	osg::Vec2 getSpotAngles(std::size_t index) const;
 	float getSourceRadius(std::size_t index) const;
+	LightFalloff getFalloff(std::size_t index) const;
+	osg::Vec2 getRange(std::size_t index) const; // (near, far)
 
 	protected:
 	virtual ~LightSet();
@@ -417,6 +486,10 @@ struct LightSet: public osg::StateAttribute {
 		// within _lights (the base every osgx_Light field offset is added to).
 		std::size_t lightOffset(std::size_t index) const;
 		float* lightFloats(std::size_t index, std::size_t offset) const;
+
+		// Sets the light whose struct starts at float offset `base` back to InverseSquare with
+		// no range (the typed setters' default).
+		void resetFalloff(std::size_t base) const;
 };
 
 // Animates a handful of point lights orbiting a center point, writing world-space position+

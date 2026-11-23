@@ -340,7 +340,8 @@ void bind_pbr(py::module_& m) {
 				py::object hooks,
 				const osgx::ShadowSet* shadowSet,
 				osg::Texture2D* aoTexture,
-				bool diagnostics
+				bool diagnostics,
+				bool hdrOutput
 			) {
 				osgx::PBRLightingPass::Options options;
 
@@ -350,6 +351,7 @@ void bind_pbr(py::module_& m) {
 				options.shadowSet = shadowSet;
 				options.aoTexture = aoTexture;
 				options.diagnostics = diagnostics;
+				options.hdrOutput = hdrOutput;
 
 				return options;
 			}),
@@ -359,6 +361,7 @@ void bind_pbr(py::module_& m) {
 			"shadowSet"_a=nullptr,
 			"aoTexture"_a=nullptr,
 			"diagnostics"_a=false,
+			"hdrOutput"_a=false,
 			"Constructs the options; every argument is optional."
 		)
 		.def_readwrite(
@@ -404,6 +407,12 @@ void bind_pbr(py::module_& m) {
 			"diagnostics", &osgx::PBRLightingPass::Options::diagnostics,
 			"Enables extra debug output on the lighting pass."
 		)
+		.def_readwrite(
+			"hdrOutput", &osgx::PBRLightingPass::Options::hdrOutput,
+			"True renders into PBRLightingPass.hdrTexture (RGBA16F, the G-buffer's size) instead of "
+			"the window, for post passes to read. Always linear HDR: tonemap and any "
+			"hooks[osgx.Hook.Tonemap] are ignored (the hook logs a warning)."
+		)
 	;
 
 	pbrLightingPass
@@ -416,6 +425,18 @@ void bind_pbr(py::module_& m) {
 			"environment",
 			&osgx::PBRLightingPass::environment,
 			"The environment from the options, attached to the lighting pass; None if none."
+		)
+		.def_readonly(
+			"hdrTexture",
+			&osgx::PBRLightingPass::hdrTexture,
+			"Options.hdrOutput's render target: linear HDR color, alpha = G-buffer coverage (0 "
+			"where no geometry was drawn). None when the pass draws to the window. "
+			"osgx.TonemapPass displays it."
+		)
+		.def(
+			"resize", &osgx::PBRLightingPass::resize, "width"_a, "height"_a,
+			"Resizes hdrTexture and the pass's viewport; no-op when drawing to the window. Resize "
+			"the PBRGBuffer too."
 		)
 		.def(
 			"valid", &osgx::PBRLightingPass::valid,

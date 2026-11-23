@@ -115,6 +115,10 @@ vec3 osgx_F_Schlick_roughness(float cosTheta, vec3 F0, float roughness) {
 // Plain PBR material bundle - source-agnostic (osgGLTF's optional renderer populates one from
 // its loader-defined material interface, but nothing here assumes glTF): everything DIRECT_SPECULAR,
 // ENVIRONMENT_LIGHTING (Environment.hpp), and a hemisphere/SH ambient term need to shade a fragment.
+//
+// `ao` (baked occlusion, times any screen-space AO) is the visibility of the surrounding
+// environment, so it scales ambient/environment lighting only. Direct lights (DIRECT_LIGHT,
+// DIRECT_LIGHT_SPHERE) ignore it: a single light's visibility is a shadow map's job.
 inline constexpr const char* MATERIAL_STRUCT = R"GLSL(
 struct osgx_Material {
 	vec3 albedo;
@@ -186,7 +190,7 @@ vec3 osgx_DirectLight(vec3 N, vec3 V, vec3 L, vec3 radiance, osgx_Material mat) 
 	vec3 diffuse = osgx_DirectDiffuse(N, V, L, mat.albedo, mat.metallic, mat.F0);
 	vec3 specular = osgx_DirectSpecular(N, V, L, NdotV, mat.roughness, mat.F0);
 
-	return (diffuse + specular) * radiance * mat.ao;
+	return (diffuse + specular) * radiance;
 }
 )GLSL";
 
@@ -231,7 +235,7 @@ vec3 osgx_DirectLightSphere(
 	float roughnessPrime = sqrt(alphaPrime);
 	vec3 specular = osgx_DirectSpecular(N, V, Lspec, NdotV, roughnessPrime, mat.F0);
 
-	return (diffuse + specular) * radiance * mat.ao;
+	return (diffuse + specular) * radiance;
 }
 )GLSL";
 
@@ -412,12 +416,17 @@ vec3 osgx_GetEmissive(vec2 emissiveUV) {
 
 // Surface alpha from MATERIAL_INPUTS: the base color map's alpha (when present) times
 // baseColorFactor.a, times glTF COLOR_0's own alpha channel when present (gated by
-// osgx_hasVertexColor - see VERTEX_COLOR_INPUTS' own comment). Returned as a plain value, not
-// baked into a discard, since BLEND callers want the alpha itself; a MASK caller does its own
+// osgx_hasVertexColor - see VERTEX_COLOR_INPUTS' own comment). OPAQUE materials return 1.0: glTF
+// ignores alpha for them, and their texture alpha is often unrelated data (a spec or reflection
+// mask), which would otherwise leak into G-buffer coverage and window alpha. Returned as a plain
+// value, not baked into a discard, since BLEND callers want the alpha itself; a MASK caller does
+// its own
 // `if(osgx_materialInputs.alphaMode == OSGX_ALPHA_MODE_MASK && alpha < osgx_materialInputs.alphaCutoff) discard;`.
 // Requires MATERIAL_INPUTS and VERTEX_COLOR_INPUTS already in scope.
 inline constexpr const char* GET_ALPHA = R"GLSL(
 float osgx_GetAlpha(vec2 baseColorUV, float vertexAlpha) {
+	if(osgx_materialInputs.alphaMode == OSGX_ALPHA_MODE_OPAQUE) return 1.0;
+
 	float alpha = bool(osgx_materialInputs.hasBaseColorMap)
 		? texture(osgx_baseColorMap, baseColorUV).a
 		: 1.0

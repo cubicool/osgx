@@ -6,6 +6,7 @@
 // diffuse-irradiance passes never bake; both are ABSOLUTE_RF, so placement within that graph does
 // not matter.
 
+#include "osgx/gltf/Camera.hpp"
 #include "osgx/gltf/Environment.hpp"
 #include "osgx/gltf/SimplePlayer.hpp"
 #include "osgx/Library.hpp"
@@ -22,8 +23,6 @@
 #endif
 
 OSGX_DISABLE_WARNINGS
-
-#include "tiny_gltf_v3.h"
 
 #include <osg/ArgumentParser>
 #include <osg/Camera>
@@ -50,8 +49,6 @@ OSGX_DISABLE_WARNINGS
 
 OSGX_ENABLE_WARNINGS
 
-#include "gltf/tg3_util.hpp"
-
 #include <atomic>
 #include <array>
 #include <cstdint>
@@ -59,7 +56,6 @@ OSGX_ENABLE_WARNINGS
 #include <fstream>
 #include <iostream>
 #include <map>
-#include <numbers>
 #include <string>
 #include <utility>
 
@@ -118,87 +114,6 @@ private:
 	mutable std::atomic<bool> _done{false};
 	mutable std::atomic<bool> _success{false};
 };
-
-bool applyKhronosCamera(osg::Camera* camera, const std::string& filename) {
-	tinygltf3::Model document;
-	tinygltf3::ErrorStack errors;
-	tg3_parse_options opts;
-
-	tg3_parse_options_init(&opts);
-
-	opts.fs.read_file = &osgx::gltf::detail::tg3_read_file;
-	opts.fs.free_file = &osgx::gltf::detail::tg3_free_file;
-
-	if(tinygltf3::parse_file(document, errors, filename.c_str(), &opts) != TG3_OK || errors.has_error()) {
-		std::cerr << "Failed to read camera export '" << filename << "'" << std::endl;
-
-		for(std::uint32_t i = 0; i < errors.count(); i++) {
-			const tg3_error_entry* entry = errors.entry(i);
-
-			if(entry->severity == TG3_SEVERITY_ERROR) {
-				std::cerr << "  " << (entry->message ? entry->message : "") << std::endl;
-			}
-		}
-
-		return false;
-	}
-
-	if(document->cameras_count == 0) {
-		std::cerr << "Camera export contains no cameras: " << filename << std::endl;
-
-		return false;
-	}
-
-	const tg3_node* node = nullptr;
-
-	for(std::uint32_t i = 0; i < document->nodes_count; i++) {
-		if(document->nodes[i].camera >= 0) {
-			node = &document->nodes[i];
-
-			break;
-		}
-	}
-
-	if(!node || !node->has_matrix) {
-		std::cerr << "Camera export needs a camera node with a 4x4 matrix: " << filename << std::endl;
-
-		return false;
-	}
-
-	const std::uint32_t cameraIndex = static_cast<std::uint32_t>(node->camera);
-
-	if(cameraIndex >= document->cameras_count) {
-		std::cerr << "Camera export references an invalid camera: " << filename << std::endl;
-
-		return false;
-	}
-
-	const auto& perspective = document->cameras[cameraIndex].perspective;
-
-	if(perspective.yfov <= 0.0 || perspective.aspect_ratio <= 0.0 || perspective.znear <= 0.0 || perspective.zfar <= perspective.znear) {
-		std::cerr << "Camera export has an unsupported perspective projection: " << filename << std::endl;
-
-		return false;
-	}
-
-	const auto& matrix = node->matrix;
-	const auto zUp = [](double x, double y, double z) {
-		return osg::Vec3d(x, -z, y);
-	};
-	const osg::Vec3d eye = zUp(matrix[12], matrix[13], matrix[14]);
-	const osg::Vec3d forward = zUp(-matrix[8], -matrix[9], -matrix[10]);
-	const osg::Vec3d up = zUp(matrix[4], matrix[5], matrix[6]);
-
-	camera->setViewMatrixAsLookAt(eye, eye + forward, up);
-	camera->setProjectionMatrixAsPerspective(
-		perspective.yfov * 180.0 / std::numbers::pi,
-		perspective.aspect_ratio,
-		perspective.znear,
-		perspective.zfar
-	);
-
-	return true;
-}
 
 bool readRawRGBA32F(const std::filesystem::path& filename, int width, int height, osg::ref_ptr<osg::Image>& image) {
 	const std::size_t expectedBytes =
@@ -309,14 +224,6 @@ std::filesystem::path findHDREnvironment(std::string_view filename) {
 		},
 		".hdr"
 	);
-}
-
-std::filesystem::path findEnvironmentManifest(std::string_view filename) {
-	if(auto path = osgx::findDataFile(filename); !path.empty()) return path;
-
-	const std::filesystem::path requested(filename);
-
-	return osgx::findDataFile(requested.stem().string(), {"env/{}.gltf"});
 }
 
 }
@@ -468,7 +375,7 @@ int main(int argc, char** argv) {
 	}
 
 	else if(haveEnv) {
-		const auto manifest = findEnvironmentManifest(envPath);
+		const auto manifest = osgx::gltf::findEnvironment(envPath);
 
 		if(manifest.empty()) {
 			std::cerr << "Failed to find environment manifest: " << envPath << std::endl;
@@ -476,7 +383,7 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 
-		environment = osgx::gltf::loadEnvironment(manifest.string());
+		environment = osgx::gltf::loadEnvironment(manifest);
 	}
 
 	else if(auto hdrImage = osgDB::readRefImageFile(hdrEnvironment.string())) {
@@ -541,7 +448,12 @@ int main(int argc, char** argv) {
 	// was previously no manipulator at all, so the interactive viewer sat at OSG's default
 	// (near-origin, unframed) view with no mouse navigation - this is that missing wiring.
 	if(haveCamera) {
-		if(!applyKhronosCamera(viewer.getCamera(), cameraPath)) return 1;
+		auto exported = osgx::gltf::loadCamera(cameraPath);
+
+		if(!exported) return 1;
+
+		viewer.getCamera()->setViewMatrix(exported->getViewMatrix());
+		viewer.getCamera()->setProjectionMatrix(exported->getProjectionMatrix());
 	}
 
 	else viewer.setCameraManipulator(new osgGA::TrackballManipulator());

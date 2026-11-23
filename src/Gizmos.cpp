@@ -25,12 +25,18 @@ namespace detail {
 constexpr int CIRCLE_SEGMENTS = 24;
 constexpr int SPOT_RING_SEGMENTS = 24;
 constexpr int SPOT_SPOKES = 8;
-// Per-light vertex budget: whichever shape needs more (three wireframe circles for a point/sphere
-// marker) sets the fixed per-slot capacity every light gets, so the backing arrays never change
-// SIZE across a rebuild - only their contents - letting OSG upload via glBufferSubData instead
-// of reallocating each frame (same lesson 11-sketchfab-lambertian.py's LightGizmoCallback comment
-// records: a new Array object/size every frame forces a full glBufferData reallocation).
-constexpr int MAX_VERTS_PER_LIGHT = 3 * CIRCLE_SEGMENTS;
+// Per-light vertex budget: whichever shape needs more (a point light with a Linear falloff: three
+// circle sets - source, rangeNear, range) sets the fixed per-slot capacity every light gets, so
+// the backing arrays never change SIZE across a rebuild - only their contents - letting OSG upload
+// via glBufferSubData instead of reallocating each frame (same lesson 11-sketchfab-lambertian.py's
+// LightGizmoCallback comment records: a new Array object/size every frame forces a full
+// glBufferData reallocation).
+constexpr int MAX_VERTS_PER_LIGHT = 9 * CIRCLE_SEGMENTS;
+
+// Range markers draw in the light's color at this brightness: `range` (where the light reaches
+// zero) brighter than `rangeNear` (where a Linear fade begins), both dimmer than the light itself.
+constexpr float RANGE_FAR_SHADE = 0.6f;
+constexpr float RANGE_NEAR_SHADE = 0.35f;
 
 constexpr const char GIZMO_VERTEX_SHADER[] = R"GLSL(
 #version 460 core
@@ -263,6 +269,43 @@ void buildSpotMarker(
 	geom->addPrimitiveSet(new osg::DrawArrays(GL_LINES, static_cast<GLint>(spokeStart), SPOT_SPOKES * 2));
 }
 
+// Spot range ring: the circle where a spot's outer cone meets the sphere of radius `distance`
+// around its apex (axial distance distance*cos(outer), radius distance*sin(outer)). Consumes
+// SPOT_RING_SEGMENTS vertices starting at `start`.
+void buildSpotRangeRing(
+	osgx::Vec3Array* verts,
+	osgx::Vec3Array* colors,
+	osg::Geometry* geom,
+	std::size_t start,
+	const osg::Vec3& apex,
+	const osg::Vec3& direction,
+	float outerConeAngle,
+	float distance,
+	const osg::Vec3& color
+) {
+	osg::Vec3 axis = direction;
+
+	axis.normalize();
+
+	osg::Vec3 u, v;
+
+	perpendicularBasis(axis, u, v);
+
+	auto segs = static_cast<std::size_t>(SPOT_RING_SEGMENTS);
+
+	appendCircle(
+		verts->span(start, segs),
+		colors->span(start, segs),
+		geom,
+		start,
+		apex + axis * (distance * std::cos(outerConeAngle)),
+		u,
+		v,
+		distance * std::sin(outerConeAngle),
+		color
+	);
+}
+
 // Builds the non-depth-tested POST_RENDER overlay camera for directional lights - see
 // LightGizmos' doc comment in Gizmos.hpp for the full rationale.
 osg::ref_ptr<osg::Camera> buildDirectionalOverlay(const osgx::LightSet& lights, osg::Node* scene) {
@@ -477,18 +520,82 @@ void LightMarkers::rebuild(const osgx::LightSet& lights, float minMarkerRadius, 
 		osg::Vec3 c = detail::gizmoColor(color);
 		osg::Vec3 position(posIntensity.x(), posIntensity.y(), posIntensity.z());
 
+		// A finite falloff (Windowed/Linear) draws the light's reach; InverseSquare has none.
+		const osgx::LightFalloff falloff = lights.getFalloff(index);
+		const osg::Vec2 range = lights.getRange(index);
+		const bool ranged = falloff != osgx::LightFalloff::InverseSquare && range.y() > 0.0f;
+		const bool rangedNear = ranged && falloff == osgx::LightFalloff::Linear && range.x() > 0.0f;
+		const osg::Vec3 farColor = c * detail::RANGE_FAR_SHADE;
+		const osg::Vec3 nearColor = c * detail::RANGE_NEAR_SHADE;
+
 		if(type == osgx::LightType::Spot) {
 			osg::Vec3 direction = lights.getDirection(index);
 			osg::Vec2 coneAngles = lights.getSpotAngles(index);
 			float outerAngle = std::acos(std::clamp(coneAngles.y(), -1.0f, 1.0f));
 
-			detail::buildSpotMarker(verts, colors, _geometry, slotStart, position, direction, outerAngle, spotConeLength, c);
+			// Ranged: the spokes run exactly `range` along the cone's edge, so the ring sits on
+			// the range sphere (buildSpotMarker() places its ring at coneLength along the axis).
+			float coneLength = ranged ? range.y() * std::cos(outerAngle) : spotConeLength;
+
+			detail::buildSpotMarker(
+				verts,
+				colors,
+				_geometry,
+				slotStart,
+				position,
+				direction,
+				outerAngle,
+				coneLength,
+				ranged ? farColor : c
+			);
+
+			if(rangedNear) {
+				// buildSpotMarker() uses SPOT_RING_SEGMENTS + SPOT_SPOKES * 2 vertices.
+				const auto spotVerts = detail::SPOT_RING_SEGMENTS + detail::SPOT_SPOKES * 2;
+
+				detail::buildSpotRangeRing(
+					verts,
+					colors,
+					_geometry,
+					slotStart + static_cast<std::size_t>(spotVerts),
+					position,
+					direction,
+					outerAngle,
+					range.x(),
+					nearColor
+				);
+			}
 		}
 
 		else if(type != osgx::LightType::Directional) {
 			float radius = std::max(sourceRadius, minMarkerRadius);
+			auto segs = static_cast<std::size_t>(detail::CIRCLE_SEGMENTS);
 
 			detail::buildPointMarker(verts, colors, _geometry, slotStart, position, radius, c);
+
+			if(ranged) {
+				detail::buildPointMarker(
+					verts,
+					colors,
+					_geometry,
+					slotStart + 3 * segs,
+					position,
+					range.y(),
+					farColor
+				);
+			}
+
+			if(rangedNear) {
+				detail::buildPointMarker(
+					verts,
+					colors,
+					_geometry,
+					slotStart + 6 * segs,
+					position,
+					range.x(),
+					nearColor
+				);
+			}
 		}
 	}
 

@@ -6,12 +6,14 @@
 #include "osgx/Library.hpp"
 #include "osgx/Light.hpp"
 #include "osgx/PBR.hpp"
+#include "osgx/RTT.hpp"
 #include "osgx/Skinning.hpp"
 
 OSGX_DISABLE_WARNINGS
 
 #include <osg/Geode>
 #include <osg/Geometry>
+#include <osg/Notify>
 #include <osg/Program>
 #include <osg/Shader>
 #include <osg/StateSet>
@@ -306,6 +308,12 @@ void PBRGBuffer::resize(int width, int height) {
 
 bool PBRLightingPass::valid() const { return node.valid(); }
 
+void PBRLightingPass::resize(int width, int height) {
+	if(!hdrTexture) return;
+
+	if(auto* camera = dynamic_cast<osg::Camera*>(node.get())) camera->resize(width, height);
+}
+
 // The fullscreen quad's own camera is necessarily ABSOLUTE_RF/identity-view/identity-projection
 // (that's what makes an NDC quad cover the screen) - OSG's automatic osg_ViewMatrix therefore
 // resolves to identity on it. This pass therefore binds the G-buffer's own captured view
@@ -365,6 +373,16 @@ PBRLightingPass PBRLightingPass::create(
 	// cached trivial "always unshadowed" stub. A plain if/else into one ref_ptr rather than a
 	// ternary: shadowSet->shader is already an osg::ref_ptr<osg::Shader>, and ref_ptr's implicit
 	// conversions both ways make a ternary between it and a raw osg::Shader* ambiguous.
+	// hdrOutput is always linear HDR (see Options in PBRDeferred.hpp).
+	const bool tonemap = options.tonemap && !options.hdrOutput;
+
+	if(options.hdrOutput && osgx::hasHook(options.hooks, osgx::Hook::Tonemap)) {
+		OSG_WARN
+			<< "osgx::PBRLightingPass: hdrOutput ignores the Tonemap hook; "
+			<< "tonemap on the pass that reads hdrTexture instead" << std::endl
+		;
+	}
+
 	osg::ref_ptr<osg::Shader> shadowFactorShader;
 
 	if(options.shadowSet) shadowFactorShader = options.shadowSet->shader;
@@ -385,7 +403,7 @@ PBRLightingPass PBRLightingPass::create(
 		{osgx::Hook::Tonemap, osgx::cachedShader(
 			osg::Shader::FRAGMENT,
 			resolveShaderLibs(
-				options.tonemap ? osgx::TONEMAP_HOOK_DEFAULT : osgx::TONEMAP_HOOK_IDENTITY
+				tonemap ? osgx::TONEMAP_HOOK_DEFAULT : osgx::TONEMAP_HOOK_IDENTITY
 			)
 		)},
 		{osgx::Hook::ShadowFactor, shadowFactorShader}
@@ -398,19 +416,52 @@ PBRLightingPass PBRLightingPass::create(
 
 	geode->addDrawable(quad);
 
-	auto cam = osgx::make_nref<osg::Camera>("osgx_PBRLightingPass");
+	osg::ref_ptr<osg::Camera> cam;
 
+	if(options.hdrOutput) {
+		// The G-buffer's size: every pass in the chain works at the same resolution.
+		const int width = gbuffer.albedoTexture->getTextureWidth();
+		const int height = gbuffer.albedoTexture->getTextureHeight();
+		auto texture = osgx::make_ref<osg::Texture2D>();
+
+		texture->setTextureSize(width, height);
+		texture->setInternalFormat(GL_RGBA16F);
+		texture->setSourceFormat(GL_RGBA);
+		texture->setSourceType(GL_FLOAT);
+		// LINEAR: post passes downsample it (bloom).
+		texture->setFilter(osg::Texture::MIN_FILTER, osg::Texture::LINEAR);
+		texture->setFilter(osg::Texture::MAG_FILTER, osg::Texture::LINEAR);
+		texture->setWrap(osg::Texture::WRAP_S, osg::Texture::CLAMP_TO_EDGE);
+		texture->setWrap(osg::Texture::WRAP_T, osg::Texture::CLAMP_TO_EDGE);
+
+		auto rtt = osgx::make_ref<osgx::RTT>(width, height);
+
+		rtt->attach(osg::Camera::COLOR_BUFFER0, texture);
+
+		cam = rtt;
+		result.hdrTexture = texture;
+	}
+
+	else cam = osgx::make_ref<osg::Camera>();
+
+	cam->setName("osgx_PBRLightingPass");
 	cam->setReferenceFrame(osg::Transform::ABSOLUTE_RF);
 	cam->setProjectionMatrix(osg::Matrix::identity());
 	cam->setViewMatrix(osg::Matrix::identity());
 	cam->addChild(geode);
 
-	// POST_RENDER, drawing to whatever framebuffer this camera ends up under (the backbuffer, if
-	// added directly to the viewer's scene graph) - this pass is always the pipeline's terminal
-	// step, matching options.tonemap's own default (true). No FBO, so this is deliberately a plain
-	// osg::Camera rather than an osgx::RTT (whose contract assumes an FBO attachment).
+	// POST_RENDER in both modes (osgx::RTT defaults to PRE_RENDER) - see create()'s comment in
+	// PBRDeferred.hpp. Without hdrOutput it draws to whatever framebuffer this camera ends up
+	// under (the window, if added directly to the viewer's scene graph).
 	cam->setRenderOrder(osg::Camera::POST_RENDER);
 	cam->setClearMask(0);
+
+	// The shader discards background pixels, so hdrTexture keeps its clear value there: alpha 0
+	// marks "no geometry" for the passes that read it (TonemapPass lets the window show through).
+	if(options.hdrOutput) {
+		cam->setClearMask(GL_COLOR_BUFFER_BIT);
+		cam->setClearColor(osg::Vec4(0.0f, 0.0f, 0.0f, 0.0f));
+	}
 
 	auto* ss = cam->getOrCreateStateSet();
 
@@ -420,10 +471,9 @@ PBRLightingPass PBRLightingPass::create(
 	// inherit whatever the surrounding framebuffer happens to be carrying.
 	//
 	// Leaving this to ambient state worked only by accident, and only when this camera drew to the
-	// backbuffer: the main camera clears depth to 1.0 every frame, so the quad passed GL_LESS. The
-	// moment a caller hand-retargets this camera to an FBO (attach() + PRE_RENDER, to chain
-	// bloom/exposure after it - not a built-in option here), OSG attaches an IMPLICIT depth
-	// renderbuffer to that FBO
+	// backbuffer: the main camera clears depth to 1.0 every frame, so the quad passed GL_LESS. With
+	// an FBO target (Options::hdrOutput, or a caller retargeting the camera by hand), OSG attaches
+	// an IMPLICIT depth renderbuffer to that FBO
 	// (DisplaySettings::DEFAULT_IMPLICIT_BUFFER_ATTACHMENT includes IMPLICIT_DEPTH_BUFFER_ATTACHMENT;
 	// see RenderStage.cpp's own implicit-attachment block) which nothing ever clears - undefined
 	// depth, every fragment of this quad discarded, and the attachment left holding nothing but the
@@ -465,9 +515,9 @@ PBRLightingPass PBRLightingPass::create(
 
 	// A caller-supplied hook takes precedence over `tonemap`: supplying a curve means wanting it to
 	// run, so the call (and the gamma encode this define also gates) stays in.
-	if(!options.tonemap && !osgx::hasHook(options.hooks, osgx::Hook::Tonemap)) {
-		ss->setDefine("OSGX_PBR_NO_TONEMAP");
-	}
+	const bool tonemapHook = osgx::hasHook(options.hooks, osgx::Hook::Tonemap);
+
+	if(options.hdrOutput || (!options.tonemap && !tonemapHook)) ss->setDefine("OSGX_PBR_NO_TONEMAP");
 	if(options.diagnostics) ss->setDefine("OSGX_PBR_DIAGNOSTICS");
 
 	if(options.aoTexture) {

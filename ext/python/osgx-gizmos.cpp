@@ -12,7 +12,9 @@ void bind_gizmos(py::module_& m) {
 		m,
 		"LightMarkers",
 		"Depth-tested, real scene-space markers for point/sphere/spot lights (up to "
-		"osgx.MAX_LIGHTS), rebuilt from the live LightSet every update traversal. A directional "
+		"osgx.MAX_LIGHTS), rebuilt from the live LightSet every update traversal. A light with a "
+		"Windowed/Linear falloff also shows its reach (spheres, or a spot cone whose spokes run "
+		"`range` long, plus rangeNear for Linear), dimmer than its own marker. A directional "
 		"light has no position and is never drawn here - see LightGizmos, which pairs this with "
 		"a directional-only overlay. Contributes nothing to any ancestor's bounding sphere."
 	)

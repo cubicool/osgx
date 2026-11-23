@@ -67,7 +67,7 @@ void FlickerLightRig::operator()(osg::Node* node, osg::NodeVisitor* nv) {
 
 namespace detail {
 
-// Float offsets into one packed osgx_Light struct (LIGHT_STRUCT_FLOATS=16 floats/64 bytes) --
+// Float offsets into one packed osgx_Light struct (LIGHT_STRUCT_FLOATS=20 floats/80 bytes) -
 // must match LIGHT_UNIFORMS' GLSL layout comment in Light.hpp exactly.
 constexpr std::size_t POS_INTENSITY_OFFSET = 0; // vec4
 constexpr std::size_t COLOR_OFFSET = 4; // vec3
@@ -76,6 +76,8 @@ constexpr std::size_t DIR_OFFSET = 8; // vec3
 constexpr std::size_t SOURCE_RADIUS_OFFSET = 11; // float
 constexpr std::size_t SPOT_ANGLES_OFFSET = 12; // vec2
 constexpr std::size_t ENABLED_OFFSET = 14; // int
+constexpr std::size_t RANGE_OFFSET = 16; // vec2 (near, far)
+constexpr std::size_t FALLOFF_OFFSET = 18; // int
 
 // The `type` field is declared `int` on the GLSL side (LIGHT_UNIFORMS) but stored in this
 // float-typed backing array - std::bit_cast reinterprets the bit pattern without UB (unlike a
@@ -158,6 +160,7 @@ void LightSet::setPoint(
 	_lights->set({typeBits}, base + detail::TYPE_OFFSET);
 	_lights->set({sourceRadius}, base + detail::SOURCE_RADIUS_OFFSET);
 	_lights->set({detail::intBitsToFloat(1)}, base + detail::ENABLED_OFFSET);
+	resetFalloff(base);
 
 	_lights->dirty();
 }
@@ -177,6 +180,7 @@ void LightSet::setDirectional(
 	_lights->set({direction.x(), direction.y(), direction.z()}, base + detail::DIR_OFFSET);
 	_lights->set({0.0f}, base + detail::SOURCE_RADIUS_OFFSET);
 	_lights->set({detail::intBitsToFloat(1)}, base + detail::ENABLED_OFFSET);
+	resetFalloff(base);
 
 	_lights->dirty();
 }
@@ -207,8 +211,37 @@ void LightSet::setSpot(
 		base + detail::SPOT_ANGLES_OFFSET
 	);
 	_lights->set({detail::intBitsToFloat(1)}, base + detail::ENABLED_OFFSET);
+	resetFalloff(base);
 
 	_lights->dirty();
+}
+
+void LightSet::setFalloff(
+	std::size_t index,
+	LightFalloff falloff,
+	float range,
+	float rangeNear
+) const {
+	const bool validRange = range > 0.0f && rangeNear >= 0.0f && rangeNear <= range;
+
+	if(falloff != LightFalloff::InverseSquare && !validRange) {
+		throw std::invalid_argument("LightSet::setFalloff: needs range > 0 and 0 <= rangeNear <= range");
+	}
+
+	const auto base = lightOffset(index);
+
+	_lights->set({rangeNear, range}, base + detail::RANGE_OFFSET);
+	_lights->set({detail::intBitsToFloat(static_cast<int>(falloff))}, base + detail::FALLOFF_OFFSET);
+
+	_lights->dirty();
+}
+
+void LightSet::resetFalloff(std::size_t base) const {
+	_lights->set({0.0f, 0.0f}, base + detail::RANGE_OFFSET);
+	_lights->set(
+		{detail::intBitsToFloat(static_cast<int>(LightFalloff::InverseSquare))},
+		base + detail::FALLOFF_OFFSET
+	);
 }
 
 void LightSet::setEnabled(std::size_t index, bool enabled) const {
@@ -269,6 +302,18 @@ float LightSet::getSourceRadius(std::size_t index) const {
 	auto* f = lightFloats(index, detail::SOURCE_RADIUS_OFFSET);
 
 	return f[0];
+}
+
+LightFalloff LightSet::getFalloff(std::size_t index) const {
+	auto* f = lightFloats(index, detail::FALLOFF_OFFSET);
+
+	return static_cast<LightFalloff>(detail::floatBitsToInt(f[0]));
+}
+
+osg::Vec2 LightSet::getRange(std::size_t index) const {
+	auto* f = lightFloats(index, detail::RANGE_OFFSET);
+
+	return osg::Vec2(f[0], f[1]);
 }
 
 void registerLightShaderLibs() {

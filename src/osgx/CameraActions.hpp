@@ -2,6 +2,7 @@
 
 #include "Core.hpp"
 #include "Manipulators.hpp"
+#include "Viewpoint.hpp"
 
 OSGX_DISABLE_WARNINGS
 
@@ -42,12 +43,6 @@ namespace osgx {
 // Motion instance's getValueAt, or a fully custom curve. defaultEase() is what's used when the
 // caller doesn't pass one - delegates to InOutCubicFunction, not a hand-rolled approximation.
 float defaultEase(float t);
-
-struct Viewpoint {
-	osg::Vec3d eye;
-	osg::Vec3d center;
-	osg::Vec3d up{0.0, 0.0, 1.0};
-};
 
 // Animates the camera through a sequence of Viewpoints - the camera's own current pose on the
 // first run() is the implicit starting point, so a single-target flight only needs a
