@@ -10,6 +10,9 @@ OSGX_DISABLE_WARNINGS
 #include <osg/Array>
 #include <osg/BufferIndexBinding>
 #include <osg/NodeCallback>
+#include <osg/Math>
+#include <osg/Matrixd>
+#include <osg/Node>
 #include <osg/NodeVisitor>
 #include <osg/StateAttribute>
 #include <osg/StateSet>
@@ -18,7 +21,9 @@ OSGX_DISABLE_WARNINGS
 
 OSGX_ENABLE_WARNINGS
 
+#include <bitset>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,7 +32,7 @@ namespace osgx {
 // ================================================================================================
 // Direct lights
 //
-// LightSet/LightType/OrbitLightRig and the Material-free GLSL: per-light radiance
+// Light/LightSet/LightSource/OrbitLightRig and the Material-free GLSL: per-light radiance
 // (POINT/DIRECTIONAL/SPOT_LIGHT_RADIANCE), LIGHT_SAMPLE, SPHERE_LIGHT_SPECULAR's representative
 // point, and the osgx_DirectLighting() contract. The BRDF response to a light (DIRECT_SPECULAR,
 // DIRECT_DIFFUSE, DIRECT_LIGHT, DIRECT_LIGHT_SPHERE) is material math and lives in PBR.hpp's
@@ -54,7 +59,7 @@ inline constexpr int MAX_LIGHTS = 6;
 // `lights` with. Must match the GLSL struct exactly; see LIGHT_UNIFORMS' own layout comment.
 inline constexpr std::size_t LIGHT_STRUCT_FLOATS = 20;
 
-// Point-light radiance: inverse-square falloff, no radius cutoff (LightFalloff::Windowed/Linear
+// Point-light radiance: inverse-square falloff, no radius cutoff (Light::Falloff::Windowed/Linear
 // lights take osgx_LightAttenuation() in LIGHT_SAMPLE instead), plus the resulting
 // light direction `L`, both needed by DIRECT_LIGHT (PBR.hpp). `posIntensity` is world-space position
 // in .xyz and intensity in .w - the exact packing osgx::OrbitLightRig writes via
@@ -100,7 +105,7 @@ vec3 osgx_PointLightRadiance(vec4 posIntensity, vec3 color, vec3 worldPos, out v
 //   float _pad1          offset 76  (rounds the struct to a multiple of 16)
 //
 // type/dir/sourceRadius/spotAngles are additive - a caller that only ever calls setPoint() with
-// sourceRadius=0 gets exactly today's point-light behavior. A per-light `type` (LightType in C++
+// sourceRadius=0 gets exactly today's point-light behavior. A per-light `type` (Light::Type in C++
 // below) picks the radiance function (POINT_LIGHT_RADIANCE/DIRECTIONAL_LIGHT_RADIANCE/
 // SPOT_LIGHT_RADIANCE); sourceRadius is deliberately NOT a fourth "sphere" type - it is a
 // physical-size knob on a point or spot light, matching how a sphere light actually differs from
@@ -185,7 +190,7 @@ struct osgx_LightSample {
 	float sourceRadius;
 };
 
-// Distance attenuation of a point/spot light with a WINDOWED or LINEAR falloff (see LightFalloff),
+// Distance attenuation of a point/spot light with a WINDOWED or LINEAR falloff (see Light::Falloff),
 // at squared distance `dist2`. INVERSE_SQUARE lights never reach this: osgx_SampleLight() keeps
 // them on osgx_PointLightRadiance()/osgx_SpotLightRadiance().
 float osgx_LightAttenuation(osgx_Light light, float dist2) {
@@ -350,27 +355,47 @@ vec3 osgx_DirectLighting(vec3 N, vec3 V, vec3 worldPos, osgx_Material mat) {
 }
 )GLSL";
 
-// Selects the radiance function LIGHT_UNIFORMS' `osgx_lights[i].type` picks in the fragment
-// shader loop (OSGX_LIGHT_TYPE_* above) - kept as a real C++ enum, not just the raw int a caller
-// would otherwise have to remember, same reasoning as MAX_LIGHTS. Deliberately no `Sphere` member:
-// a sphere light is a Point or Spot light with a non-zero LightSet::setPoint/setSpot
-// `sourceRadius`, not a fourth branch (see LIGHT_UNIFORMS' own comment for why).
-enum class LightType: int {
-	Point = 0,
-	Directional = 1,
-	Spot = 2
-};
+// A light's description: everything a LightSet index needs besides its position and direction.
+// The osgx counterpart of osg::Light, but a plain value type - the StateAttribute role belongs to
+// LightSet, which packs the lights the shaders read. LightSource (below) places one in the scene
+// graph. An aggregate, so C++ builds one with designated initializers
+// (`{.type = Light::Type::Spot, .intensity = 40.0f}`); unnamed members keep their defaults (a white
+// point light of intensity 1 with inverse-square falloff).
+//
+// Cone angles are in radians (spot only), matching KHR_lights_punctual; `falloff`, `range` and
+// `rangeNear` follow LightSet::setFalloff() (point and spot only).
+struct Light {
+	// Selects the radiance function LIGHT_UNIFORMS' `osgx_lights[i].type` picks in the fragment
+	// shader loop (OSGX_LIGHT_TYPE_* above) - a real C++ enum, not just the raw int a caller would
+	// otherwise have to remember. Deliberately no `Sphere` member: a sphere light is a Point or Spot
+	// light with a non-zero LightSet::setPoint/setSpot `sourceRadius`, not a fourth branch (see
+	// LIGHT_UNIFORMS' own comment for why).
+	enum class Type: int {
+		Point = 0,
+		Directional = 1,
+		Spot = 2
+	};
 
-// How a point or spot light's intensity falls off with distance (LIGHT_UNIFORMS' `falloff` and
-// `range` fields; OSGX_LIGHT_FALLOFF_* in GLSL). Directional lights ignore it.
-//   InverseSquare - 1/d^2 with no cutoff (the default; `range` is ignored).
-//   Windowed      - 1/d^2 times KHR_lights_punctual's window, reaching zero at range.far.
-//   Linear        - full intensity inside range.near, linear fade to zero at range.far, no 1/d^2
-//                   (classic game/DCC "attenuation start/end", e.g. SC2's M3 lights).
-enum class LightFalloff: int {
-	InverseSquare = 0,
-	Windowed = 1,
-	Linear = 2
+	// How a point or spot light's intensity falls off with distance (LIGHT_UNIFORMS' `falloff` and
+	// `range` fields; OSGX_LIGHT_FALLOFF_* in GLSL). Directional lights ignore it.
+	//   InverseSquare - 1/d^2 with no cutoff (the default; `range` is ignored).
+	//   Windowed      - 1/d^2 times KHR_lights_punctual's window, reaching zero at range.far.
+	//   Linear        - full intensity inside range.near, linear fade to zero at range.far, no
+	//                   1/d^2 (classic game/DCC "attenuation start/end", e.g. SC2's M3 lights).
+	enum class Falloff: int {
+		InverseSquare = 0,
+		Windowed = 1,
+		Linear = 2
+	};
+
+	Type type = Type::Point;
+	osg::Vec3 color{1.0f, 1.0f, 1.0f};
+	float intensity = 1.0f;
+	float innerConeAngle = 0.0f;
+	float outerConeAngle = osg::PI_4f;
+	Falloff falloff = Falloff::InverseSquare;
+	float range = 0.0f;
+	float rangeNear = 0.0f;
 };
 
 // The static-position counterpart to OrbitLightRig below: one StateAttribute that owns the
@@ -442,13 +467,13 @@ struct LightSet: public osg::StateAttribute {
 	// methods enable their slot.
 	void setEnabled(std::size_t index, bool enabled) const;
 
-	// Sets light `index`'s distance falloff (see LightFalloff), leaving everything else untouched.
+	// Sets light `index`'s distance falloff (see Light::Falloff), leaving everything else untouched.
 	// For Windowed/Linear, `range` must be > 0 and 0 <= `rangeNear` <= `range` (Linear only uses
 	// rangeNear); otherwise throws std::invalid_argument. setPoint()/setSpot()/setDirectional()
 	// reset a light to InverseSquare, so reconfiguring a slot never keeps an old range.
 	void setFalloff(
 		std::size_t index,
-		LightFalloff falloff,
+		Light::Falloff falloff,
 		float range=0.0f,
 		float rangeNear=0.0f
 	) const;
@@ -458,17 +483,31 @@ struct LightSet: public osg::StateAttribute {
 	// configured via setPoint/setSpot, without re-specifying everything else every frame.
 	void setPosition(std::size_t index, const osg::Vec3& position, float intensity) const;
 
+	// Sets ONLY a light's direction (the ray travel direction), leaving everything else untouched;
+	// the direction counterpart of setPosition(), used by LightSource to aim spot and directional
+	// lights.
+	void setDirection(std::size_t index, const osg::Vec3& direction) const;
+
+	// Light index ownership. An index is claimed by setPoint()/setDirectional()/setSpot() or by
+	// acquireIndex(), and stays claimed (even while disabled) until releaseIndex(). acquireIndex()
+	// claims and returns the lowest unclaimed index, or nullopt when all MAX_LIGHTS are claimed;
+	// this is how LightSources share a LightSet with lights the application configured by hand.
+	// releaseIndex() disables the light and unclaims its index.
+	std::optional<std::size_t> acquireIndex() const;
+	void releaseIndex(std::size_t index) const;
+	bool isClaimed(std::size_t index) const;
+
 	// Read accessors - e.g. osgx::LightMarkers/LightGizmos read back a live LightSet's per-light
 	// state to place gizmo geometry; individual fields are no longer separately retrievable
 	// osg::Uniforms the way the old parallel-array design allowed.
 	osg::Vec4 getPosIntensity(std::size_t index) const;
 	osg::Vec3 getColor(std::size_t index) const;
-	LightType getType(std::size_t index) const;
+	Light::Type getType(std::size_t index) const;
 	bool getEnabled(std::size_t index) const;
 	osg::Vec3 getDirection(std::size_t index) const;
 	osg::Vec2 getSpotAngles(std::size_t index) const;
 	float getSourceRadius(std::size_t index) const;
-	LightFalloff getFalloff(std::size_t index) const;
+	Light::Falloff getFalloff(std::size_t index) const;
 	osg::Vec2 getRange(std::size_t index) const; // (near, far)
 
 	protected:
@@ -481,6 +520,8 @@ struct LightSet: public osg::StateAttribute {
 		osg::ref_ptr<osgx::FloatArray> _lights;
 		osg::ref_ptr<osg::UniformBufferBinding> _binding;
 		mutable std::once_flag _bindingResolved;
+		// One bit per light index; see acquireIndex().
+		mutable std::bitset<MAX_LIGHTS> _claimed;
 
 		// Validates the LightSet and `index`, then returns the float offset of that light's struct
 		// within _lights (the base every osgx_Light field offset is added to).
@@ -539,6 +580,73 @@ struct FlickerLightRig: public osg::NodeCallback {
 	float speed = 1.0f; // overall flicker rate multiplier
 
 	void operator()(osg::Node* node, osg::NodeVisitor* nv) override;
+};
+
+// A scene-graph light: the osgx counterpart of osg::LightSource. A LightSource carries a Light
+// and, every update traversal, writes its own world position and direction into a LightSet, so it
+// follows whatever transforms sit above it (MatrixTransforms, animated glTF joints) with no
+// application code. Unlike osg::LightSource it enables no state of its own (there is no
+// setStateSetModes()): it finds the LightSet already in effect where it sits.
+//
+// Which LightSet: the one in effect at the LightSource's place in the graph, resolved by OSG's own
+// StateSet inheritance rule along the update visitor's node path - the nearest LightSet wins,
+// unless an ancestor's is OVERRIDE and the nearer one is not PROTECTED. setLightSet() binds one
+// explicitly instead, for graphs where the LightSet is not an ancestor. In a deferred pipeline the
+// LightSet therefore belongs on a common ancestor of the geometry pass and the lighting pass (both
+// inherit it; the geometry pass ignores it).
+//
+// Which light index: the LightSource calls LightSet::acquireIndex() the first time it finds a
+// LightSet, configures that index from its Light, and releases it on destruction or when it moves
+// to a different LightSet. Indices the application configured by hand stay claimed, so hand-built
+// and LightSource lights share one LightSet. With every index claimed, the LightSource warns once
+// and stays dark.
+//
+// The light sits at the node's origin and shines down its local -Z axis (KHR_lights_punctual's
+// convention). World space is osg::computeLocalToWorld() of the node path: it starts after the
+// last ABSOLUTE_RF camera (e.g. a shadow camera) and includes the view matrix of each RELATIVE_RF
+// camera below that (identity for osgx's render-pass cameras, so they change nothing).
+// The update traversal is safe for animated parents: osgx::gltf's animation callback sits on the
+// model root and sets every joint before traversing them. A LightSource reachable through several
+// paths writes its one index once per path (the last visit wins); a LightSource removed from the
+// graph but kept alive holds its index and last pose until destroyed.
+class LightSource: public osg::Node {
+public:
+	LightSource();
+	explicit LightSource(const Light& light);
+	// Copies the Light and any explicit setLightSet() binding; the copy acquires its own index.
+	LightSource(const LightSource& source, const osg::CopyOp& copyop=osg::CopyOp::SHALLOW_COPY);
+
+	META_Node(osgx, LightSource)
+
+	// Replaces the description; an already acquired index is reconfigured immediately.
+	void setLight(const Light& light);
+	const Light& getLight() const;
+
+	// Binds `lights` explicitly instead of the inherited one; nullptr returns to inheritance. The
+	// switch takes effect at the next update traversal.
+	void setLightSet(LightSet* lights);
+
+	// The LightSet this node currently writes into and its index there; null/nullopt before the
+	// first update traversal that found one.
+	LightSet* getLightSet() const;
+	std::optional<std::size_t> getIndex() const;
+
+	void traverse(osg::NodeVisitor& nv) override;
+
+protected:
+	~LightSource() override;
+
+private:
+	Light _light;
+	osg::ref_ptr<LightSet> _explicitLights;
+	osg::ref_ptr<LightSet> _lights;
+	std::optional<std::size_t> _index;
+	bool _warnedFull = false;
+
+	void _bind(LightSet* lights);
+	void _release();
+	void _configure() const;
+	void _writeTransform(const osg::Matrixd& world) const;
 };
 
 // The `#pragma osgx::light` catalog is registered by osgx::Library and expanded by

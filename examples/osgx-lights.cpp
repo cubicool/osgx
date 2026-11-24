@@ -20,6 +20,10 @@
 // an ImGui window adds one section per light type with live sliders for every parameter that
 // type's LightSet setter actually takes, including an independent enabled toggle. Without
 // OSGX_IMGUI, the example simply shows all four configured lights.
+//
+// Every light here is configured by hand at a fixed LightSet index. For lights placed through the
+// scene graph instead (osgx::LightSource following transforms and animated joints), see
+// osgx-lightsource.cpp.
 
 #include "osgx-example.hpp"
 

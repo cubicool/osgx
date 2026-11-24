@@ -16,6 +16,8 @@ OSGX_ENABLE_WARNINGS
 #include "Texture.hpp"
 #include "tg3_util.hpp"
 
+#include "osgx/Light.hpp"
+
 OSGX_DISABLE_WARNINGS
 
 #include <osg/CullFace>
@@ -178,6 +180,10 @@ private:
 			));
 		}
 
+		if(node.light >= 0) {
+			if(osgx::LightSource* source = _createLight(node.light, depth)) transform->addChild(source);
+		}
+
 		for(std::uint32_t childSlot = 0; childSlot < node.children_count; childSlot++) {
 			if(osg::Node* child = _createNode(node.children[childSlot], depth + 1)) {
 				transform->addChild(child);
@@ -187,6 +193,55 @@ private:
 		transform->setName(nodeName);
 
 		return transform;
+	}
+
+	// A KHR_lights_punctual light as an osgx::LightSource: it sits at its node's origin and shines
+	// down the node's local -Z, as the extension defines. A light without a `range` keeps the
+	// default inverse-square falloff; with one it uses Light::Falloff::Windowed (the extension's
+	// recommended window). Intensity is used as is: osgx's point/spot radiance is
+	// color * intensity / d^2 and its directional radiance color * intensity, which is how the
+	// extension's candela/lux values read.
+	osgx::LightSource* _createLight(int lightIdx, unsigned depth) const {
+		if(static_cast<std::uint32_t>(lightIdx) >= _model.lights_count) {
+			GLTF_NOTIFY(depth) << "invalid KHR_lights_punctual light " << lightIdx << std::endl;
+
+			return nullptr;
+		}
+
+		const tg3_light& gltfLight = _model.lights[lightIdx];
+		const std::string type = tg3_to_string(gltfLight.type);
+		osgx::Light light;
+
+		if(type == "directional") light.type = osgx::Light::Type::Directional;
+		else if(type == "point") light.type = osgx::Light::Type::Point;
+		else if(type == "spot") light.type = osgx::Light::Type::Spot;
+		else {
+			GLTF_NOTIFY(depth) << "unknown KHR_lights_punctual type '" << type << "'" << std::endl;
+
+			return nullptr;
+		}
+
+		light.color = osg::Vec3d(gltfLight.color[0], gltfLight.color[1], gltfLight.color[2]);
+		light.intensity = static_cast<float>(gltfLight.intensity);
+		light.innerConeAngle = static_cast<float>(gltfLight.spot.inner_cone_angle);
+		light.outerConeAngle = static_cast<float>(gltfLight.spot.outer_cone_angle);
+
+		if(gltfLight.range > 0.0 && light.type != osgx::Light::Type::Directional) {
+			light.falloff = osgx::Light::Falloff::Windowed;
+			light.range = static_cast<float>(gltfLight.range);
+		}
+
+		auto* lightSource = new osgx::LightSource(light);
+
+		lightSource->setName(tg3_to_string(gltfLight.name));
+
+		GLTF_NOTIFY(depth)
+			<< "light '" << lightSource->getName() << "' " << type
+			<< " intensity=" << light.intensity
+			<< " range=" << gltfLight.range << std::endl
+		;
+
+		return lightSource;
 	}
 
 	void _installAnimationCallback(osg::Node* root) const {

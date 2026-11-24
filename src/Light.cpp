@@ -7,7 +7,9 @@ OSGX_DISABLE_WARNINGS
 
 #include <osg/BufferIndexBinding>
 #include <osg/BufferObject>
+#include <osg/Notify>
 #include <osg/State>
+#include <osg/Transform>
 
 OSGX_ENABLE_WARNINGS
 
@@ -103,7 +105,8 @@ LightSet::LightSet() {
 
 LightSet::LightSet(const LightSet& lights, const osg::CopyOp& copyop):
 osg::StateAttribute(lights, copyop),
-_lights(static_cast<osgx::FloatArray*>(copyop(lights._lights.get()))) {
+_lights(static_cast<osgx::FloatArray*>(copyop(lights._lights.get()))),
+_claimed(lights._claimed) {
 	// Index 0 until apply() resolves the "osgx::light" slot.
 	_binding = new osg::UniformBufferBinding(
 		0, _lights, 0, static_cast<GLsizeiptr>(_lights->getTotalDataSize())
@@ -150,7 +153,7 @@ void LightSet::setPoint(
 	float sourceRadius
 ) const {
 	const auto base = lightOffset(index);
-	const float typeBits = detail::intBitsToFloat(static_cast<int>(LightType::Point));
+	const float typeBits = detail::intBitsToFloat(static_cast<int>(Light::Type::Point));
 
 	_lights->set(
 		{position.x(), position.y(), position.z(), intensity},
@@ -161,6 +164,7 @@ void LightSet::setPoint(
 	_lights->set({sourceRadius}, base + detail::SOURCE_RADIUS_OFFSET);
 	_lights->set({detail::intBitsToFloat(1)}, base + detail::ENABLED_OFFSET);
 	resetFalloff(base);
+	_claimed.set(index);
 
 	_lights->dirty();
 }
@@ -172,7 +176,7 @@ void LightSet::setDirectional(
 	float intensity
 ) const {
 	const auto base = lightOffset(index);
-	const float typeBits = detail::intBitsToFloat(static_cast<int>(LightType::Directional));
+	const float typeBits = detail::intBitsToFloat(static_cast<int>(Light::Type::Directional));
 
 	_lights->set({0.0f, 0.0f, 0.0f, intensity}, base + detail::POS_INTENSITY_OFFSET);
 	_lights->set({color.x(), color.y(), color.z()}, base + detail::COLOR_OFFSET);
@@ -181,6 +185,7 @@ void LightSet::setDirectional(
 	_lights->set({0.0f}, base + detail::SOURCE_RADIUS_OFFSET);
 	_lights->set({detail::intBitsToFloat(1)}, base + detail::ENABLED_OFFSET);
 	resetFalloff(base);
+	_claimed.set(index);
 
 	_lights->dirty();
 }
@@ -196,7 +201,7 @@ void LightSet::setSpot(
 	float sourceRadius
 ) const {
 	const auto base = lightOffset(index);
-	const float typeBits = detail::intBitsToFloat(static_cast<int>(LightType::Spot));
+	const float typeBits = detail::intBitsToFloat(static_cast<int>(Light::Type::Spot));
 
 	_lights->set(
 		{position.x(), position.y(), position.z(), intensity},
@@ -212,19 +217,20 @@ void LightSet::setSpot(
 	);
 	_lights->set({detail::intBitsToFloat(1)}, base + detail::ENABLED_OFFSET);
 	resetFalloff(base);
+	_claimed.set(index);
 
 	_lights->dirty();
 }
 
 void LightSet::setFalloff(
 	std::size_t index,
-	LightFalloff falloff,
+	Light::Falloff falloff,
 	float range,
 	float rangeNear
 ) const {
 	const bool validRange = range > 0.0f && rangeNear >= 0.0f && rangeNear <= range;
 
-	if(falloff != LightFalloff::InverseSquare && !validRange) {
+	if(falloff != Light::Falloff::InverseSquare && !validRange) {
 		throw std::invalid_argument("LightSet::setFalloff: needs range > 0 and 0 <= rangeNear <= range");
 	}
 
@@ -239,7 +245,7 @@ void LightSet::setFalloff(
 void LightSet::resetFalloff(std::size_t base) const {
 	_lights->set({0.0f, 0.0f}, base + detail::RANGE_OFFSET);
 	_lights->set(
-		{detail::intBitsToFloat(static_cast<int>(LightFalloff::InverseSquare))},
+		{detail::intBitsToFloat(static_cast<int>(Light::Falloff::InverseSquare))},
 		base + detail::FALLOFF_OFFSET
 	);
 }
@@ -262,6 +268,41 @@ void LightSet::setPosition(std::size_t index, const osg::Vec3& position, float i
 	_lights->dirty();
 }
 
+void LightSet::setDirection(std::size_t index, const osg::Vec3& direction) const {
+	_lights->set(
+		{direction.x(), direction.y(), direction.z()},
+		lightOffset(index) + detail::DIR_OFFSET
+	);
+
+	_lights->dirty();
+}
+
+std::optional<std::size_t> LightSet::acquireIndex() const {
+	if(!valid()) throw std::logic_error("LightSet is invalid");
+
+	for(std::size_t i = 0; i < _claimed.size(); i++) {
+		if(!_claimed.test(i)) {
+			_claimed.set(i);
+
+			return i;
+		}
+	}
+
+	return std::nullopt;
+}
+
+void LightSet::releaseIndex(std::size_t index) const {
+	setEnabled(index, false);
+
+	_claimed.reset(index);
+}
+
+bool LightSet::isClaimed(std::size_t index) const {
+	lightOffset(index);
+
+	return _claimed.test(index);
+}
+
 osg::Vec4 LightSet::getPosIntensity(std::size_t index) const {
 	auto* f = lightFloats(index, detail::POS_INTENSITY_OFFSET);
 
@@ -274,10 +315,10 @@ osg::Vec3 LightSet::getColor(std::size_t index) const {
 	return osg::Vec3(f[0], f[1], f[2]);
 }
 
-LightType LightSet::getType(std::size_t index) const {
+Light::Type LightSet::getType(std::size_t index) const {
 	auto* f = lightFloats(index, detail::TYPE_OFFSET);
 
-	return static_cast<LightType>(detail::floatBitsToInt(f[0]));
+	return static_cast<Light::Type>(detail::floatBitsToInt(f[0]));
 }
 
 bool LightSet::getEnabled(std::size_t index) const {
@@ -304,10 +345,10 @@ float LightSet::getSourceRadius(std::size_t index) const {
 	return f[0];
 }
 
-LightFalloff LightSet::getFalloff(std::size_t index) const {
+Light::Falloff LightSet::getFalloff(std::size_t index) const {
 	auto* f = lightFloats(index, detail::FALLOFF_OFFSET);
 
-	return static_cast<LightFalloff>(detail::floatBitsToInt(f[0]));
+	return static_cast<Light::Falloff>(detail::floatBitsToInt(f[0]));
 }
 
 osg::Vec2 LightSet::getRange(std::size_t index) const {
@@ -327,6 +368,179 @@ void registerLightShaderLibs() {
 		{"DIRECT_LIGHTING_DECL", "osgx_DirectLighting", DIRECT_LIGHTING_DECL}
 	};
 	::osgx::registerShaderLibs("osgx::light", libs);
+}
+
+
+namespace {
+
+// The LightSet in effect at the end of `path`, by OSG's StateSet inheritance rule: a nearer
+// attribute replaces an inherited one unless the inherited one is OVERRIDE and the nearer one is
+// not PROTECTED.
+LightSet* findInheritedLightSet(const osg::NodePath& path) {
+	const osg::StateSet::RefAttributePair* current = nullptr;
+
+	for(const osg::Node* node : path) {
+		const osg::StateSet* stateSet = node->getStateSet();
+
+		if(!stateSet) continue;
+
+		const osg::StateSet::RefAttributePair* pair = stateSet->getAttributePair(
+			LightSet::LIGHT_SET_TYPE,
+			LightSet::LIGHT_SET_MEMBER
+		);
+
+		if(!pair) continue;
+
+		const bool inheritedOverride =
+			current && (current->second & osg::StateAttribute::OVERRIDE)
+		;
+		const bool isProtected = pair->second & osg::StateAttribute::PROTECTED;
+
+		if(!inheritedOverride || isProtected) current = pair;
+	}
+
+	return current ? dynamic_cast<LightSet*>(current->first.get()) : nullptr;
+}
+
+}
+
+LightSource::LightSource() {
+	setNumChildrenRequiringUpdateTraversal(1);
+}
+
+LightSource::LightSource(const Light& light):
+_light(light) {
+	setNumChildrenRequiringUpdateTraversal(1);
+}
+
+LightSource::LightSource(const LightSource& source, const osg::CopyOp& copyop):
+osg::Node(source, copyop),
+_light(source._light),
+_explicitLights(source._explicitLights) {
+	setNumChildrenRequiringUpdateTraversal(1);
+}
+
+LightSource::~LightSource() {
+	_release();
+}
+
+void LightSource::setLight(const Light& light) {
+	_light = light;
+
+	if(_index) _configure();
+}
+
+const Light& LightSource::getLight() const {
+	return _light;
+}
+
+void LightSource::setLightSet(LightSet* lights) {
+	_explicitLights = lights;
+}
+
+LightSet* LightSource::getLightSet() const {
+	return _lights.get();
+}
+
+std::optional<std::size_t> LightSource::getIndex() const {
+	return _index;
+}
+
+void LightSource::traverse(osg::NodeVisitor& nv) {
+	if(nv.getVisitorType() == osg::NodeVisitor::UPDATE_VISITOR) {
+		const osg::NodePath& path = nv.getNodePath();
+		LightSet* lights = _explicitLights.valid() ?
+			_explicitLights.get() :
+			findInheritedLightSet(path)
+		;
+
+		if(lights != _lights.get()) _bind(lights);
+
+		if(_index) _writeTransform(osg::computeLocalToWorld(path));
+	}
+
+	osg::Node::traverse(nv);
+}
+
+void LightSource::_bind(LightSet* lights) {
+	_release();
+
+	if(!lights) return;
+
+	_index = lights->acquireIndex();
+
+	if(!_index) {
+		if(!_warnedFull) {
+			OSG_WARN << "osgx::LightSource \"" << getName() << "\": every LightSet index is "
+				"claimed (MAX_LIGHTS = " << MAX_LIGHTS << "); this light stays dark" << std::endl;
+
+			_warnedFull = true;
+		}
+
+		return;
+	}
+
+	_lights = lights;
+	_warnedFull = false;
+
+	_configure();
+}
+
+void LightSource::_release() {
+	if(_lights.valid() && _index) _lights->releaseIndex(*_index);
+
+	_lights = nullptr;
+	_index.reset();
+}
+
+void LightSource::_configure() const {
+	const std::size_t index = *_index;
+	const osg::Vec3 down(0.0f, 0.0f, -1.0f);
+
+	switch(_light.type) {
+	case Light::Type::Directional:
+		_lights->setDirectional(index, down, _light.color, _light.intensity);
+
+		return;
+
+	case Light::Type::Point:
+		_lights->setPoint(index, osg::Vec3(), _light.color, _light.intensity);
+
+		break;
+
+	case Light::Type::Spot:
+		_lights->setSpot(
+			index,
+			osg::Vec3(),
+			down,
+			_light.color,
+			_light.intensity,
+			_light.innerConeAngle,
+			_light.outerConeAngle
+		);
+
+		break;
+	}
+
+	if(_light.falloff != Light::Falloff::InverseSquare) {
+		_lights->setFalloff(index, _light.falloff, _light.range, _light.rangeNear);
+	}
+}
+
+void LightSource::_writeTransform(const osg::Matrixd& world) const {
+	const std::size_t index = *_index;
+
+	if(_light.type != Light::Type::Point) {
+		osg::Vec3d direction = osg::Matrixd::transform3x3(osg::Vec3d(0.0, 0.0, -1.0), world);
+
+		if(direction.normalize() > 0.0) _lights->setDirection(index, direction);
+	}
+
+	if(_light.type != Light::Type::Directional) {
+		// The current intensity, not _light.intensity: something else (FlickerLightRig, a UI) may
+		// be driving it.
+		_lights->setPosition(index, world.getTrans(), _lights->getPosIntensity(index).w());
+	}
 }
 
 }

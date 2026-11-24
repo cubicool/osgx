@@ -377,9 +377,9 @@ osg::ref_ptr<osg::Camera> buildDirectionalOverlay(const osgx::LightSet& lights, 
 
 				if(!_lights->getEnabled(index)) continue;
 
-				osgx::LightType type = _lights->getType(index);
+				osgx::Light::Type type = _lights->getType(index);
 
-				if(type != osgx::LightType::Directional) continue;
+				if(type != osgx::Light::Type::Directional) continue;
 
 				osg::Vec3 direction = _lights->getDirection(index);
 				osg::Vec3 lightColorValue = _lights->getColor(index);
@@ -511,7 +511,7 @@ void LightMarkers::rebuild(const osgx::LightSet& lights, float minMarkerRadius, 
 
 		if(!lights.getEnabled(index)) continue;
 
-		osgx::LightType type = lights.getType(index);
+		osgx::Light::Type type = lights.getType(index);
 		osg::Vec4 posIntensity = lights.getPosIntensity(index);
 		osg::Vec3 color = lights.getColor(index);
 		float sourceRadius = lights.getSourceRadius(index);
@@ -521,14 +521,14 @@ void LightMarkers::rebuild(const osgx::LightSet& lights, float minMarkerRadius, 
 		osg::Vec3 position(posIntensity.x(), posIntensity.y(), posIntensity.z());
 
 		// A finite falloff (Windowed/Linear) draws the light's reach; InverseSquare has none.
-		const osgx::LightFalloff falloff = lights.getFalloff(index);
+		const osgx::Light::Falloff falloff = lights.getFalloff(index);
 		const osg::Vec2 range = lights.getRange(index);
-		const bool ranged = falloff != osgx::LightFalloff::InverseSquare && range.y() > 0.0f;
-		const bool rangedNear = ranged && falloff == osgx::LightFalloff::Linear && range.x() > 0.0f;
+		const bool ranged = falloff != osgx::Light::Falloff::InverseSquare && range.y() > 0.0f;
+		const bool rangedNear = ranged && falloff == osgx::Light::Falloff::Linear && range.x() > 0.0f;
 		const osg::Vec3 farColor = c * detail::RANGE_FAR_SHADE;
 		const osg::Vec3 nearColor = c * detail::RANGE_NEAR_SHADE;
 
-		if(type == osgx::LightType::Spot) {
+		if(type == osgx::Light::Type::Spot) {
 			osg::Vec3 direction = lights.getDirection(index);
 			osg::Vec2 coneAngles = lights.getSpotAngles(index);
 			float outerAngle = std::acos(std::clamp(coneAngles.y(), -1.0f, 1.0f));
@@ -567,7 +567,7 @@ void LightMarkers::rebuild(const osgx::LightSet& lights, float minMarkerRadius, 
 			}
 		}
 
-		else if(type != osgx::LightType::Directional) {
+		else if(type != osgx::Light::Type::Directional) {
 			float radius = std::max(sourceRadius, minMarkerRadius);
 			auto segs = static_cast<std::size_t>(detail::CIRCLE_SEGMENTS);
 

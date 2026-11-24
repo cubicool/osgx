@@ -169,6 +169,27 @@ osgx::resolveShaderLibs(osgx::SKINNING_HOOK_LINEAR_BLEND))}}}`. Python: `osgx.PB
 Python: `osgx.gltf.Camera`, `osgx.gltf.loadCamera` (returns `None` on failure),
 `osgx.gltf.saveCamera`. `utils/osgx-gltf-viewer --camera` applies one as a fixed view.
 
+## Lights (`KHR_lights_punctual`)
+
+Each node with a `KHR_lights_punctual` light gets an `osgx::LightSource` child (see
+[CORE.md](CORE.md#osgxlighthpp)), named after the light. The light sits at its node's origin and
+shines down the node's local -Z, so it follows the node's transform, the loader's Y-up to Z-up
+rotation, and any animation of the node or its ancestors.
+
+- `type` maps to `Light::Type::Directional`/`Point`/`Spot`; `color`, `intensity` and the spot's
+  `innerConeAngle`/`outerConeAngle` are copied as is. osgx's point/spot radiance is
+  color * intensity / d^2 and its directional radiance color * intensity, which is how the
+  extension's candela/lux values read.
+- A point or spot light with a `range` uses `Light::Falloff::Windowed` (the extension's
+  recommended window, zero at `range`); without one it keeps the inverse-square default.
+- The loader creates no `LightSet`: the lights appear once the model is under a node whose
+  StateSet holds one (in a deferred pipeline, a common ancestor of the geometry and lighting
+  passes). Each `LightSource` then acquires a free index on its first update traversal, after any
+  index the application claimed by hand. `MAX_LIGHTS` bounds how many are lit.
+
+Python: the loaded graph holds `osgx.LightSource`s; `getLightSet()`/`getIndex()` report where each
+one landed.
+
 ## PBR/IBL environment baking
 
 `utils/osgx-environment` turns one HDR equirectangular image into a complete `osgx_environment`

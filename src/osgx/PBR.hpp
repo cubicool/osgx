@@ -39,7 +39,7 @@ namespace osgx {
 // pre-baked .ktx2 prefiltered cubemap loaded once, plus a one-shot BRDF LUT bake. Deliberately
 // does NOT include 10-dynamicprobes.py's live GPU re-bake - out of scope here.
 //
-// Direct lights (LightSet, LightType, the Material-free radiance/sampling snippets and the
+// Direct lights (Light, LightSet, LightSource, the Material-free radiance/sampling snippets and the
 // osgx_DirectLighting() contract) are in Light.hpp. The BRDF response to one light
 // (DIRECT_SPECULAR, DIRECT_DIFFUSE, DIRECT_LIGHT, DIRECT_LIGHT_SPHERE) is here: it is material
 // math. DIRECT_LIGHT_SPHERE also calls osgx_SphereLightDir() (Light.hpp's SPHERE_LIGHT_SPECULAR),

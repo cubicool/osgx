@@ -10,6 +10,7 @@ set(OSGX_EXAMPLES
 	# "hover-aura"
 	"ibl"
 	"ktx2-skybox"
+	"lightsource"
 	"lights"
 	"manipulator"
 	"multishadow"

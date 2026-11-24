@@ -8,6 +8,31 @@ OSGX_DISABLE_WARNINGS
 
 OSGX_ENABLE_WARNINGS
 
+namespace pybind11x {
+	template<>
+	void kwargs_init_own(osgx::Light& self, const py::kwargs& kwargs) {
+		if(kwargs.contains("type")) self.type = kwargs["type"].cast<osgx::Light::Type>();
+
+		if(kwargs.contains("color")) self.color = kwargs["color"].cast<osg::Vec3>();
+
+		if(kwargs.contains("intensity")) self.intensity = kwargs["intensity"].cast<float>();
+
+		if(kwargs.contains("innerConeAngle")) {
+			self.innerConeAngle = kwargs["innerConeAngle"].cast<float>();
+		}
+
+		if(kwargs.contains("outerConeAngle")) {
+			self.outerConeAngle = kwargs["outerConeAngle"].cast<float>();
+		}
+
+		if(kwargs.contains("falloff")) self.falloff = kwargs["falloff"].cast<osgx::Light::Falloff>();
+
+		if(kwargs.contains("range")) self.range = kwargs["range"].cast<float>();
+
+		if(kwargs.contains("rangeNear")) self.rangeNear = kwargs["rangeNear"].cast<float>();
+	}
+}
+
 namespace osgx_python {
 
 void bind_light(py::module_& m) {
@@ -75,29 +100,58 @@ void bind_light(py::module_& m) {
 		.def_readwrite("intensity", &osgx::OrbitLightRig::Orbit::intensity, "Per-orbit intensity scale.")
 	;
 
-	py::enum_<osgx::LightType>(
+	py::class_<osgx::Light> light(
 		m,
-		"LightType",
+		"Light",
+		"A light's description: type, color, intensity, cone angles (radians, spot only) and "
+		"falloff/range/rangeNear (as LightSet.setFalloff(); point and spot only). The osgx "
+		"counterpart of osg.Light, but a plain value: LightSet is the StateAttribute the shaders "
+		"read, and LightSource places a Light in the scene graph."
+	);
+
+	py::enum_<osgx::Light::Type>(
+		light,
+		"Type",
 		"Selects the radiance function LightSet's per-light `type` field picks in the fragment "
 		"shader loop. No Sphere member: a sphere light is a Point or Spot light with a nonzero "
 		"sourceRadius, not a fourth type."
 	)
-		.value("Point", osgx::LightType::Point)
-		.value("Directional", osgx::LightType::Directional)
-		.value("Spot", osgx::LightType::Spot)
+		.value("Point", osgx::Light::Type::Point)
+		.value("Directional", osgx::Light::Type::Directional)
+		.value("Spot", osgx::Light::Type::Spot)
 	;
 
-	py::enum_<osgx::LightFalloff>(
-		m,
-		"LightFalloff",
+	py::enum_<osgx::Light::Falloff>(
+		light,
+		"Falloff",
 		"How a point/spot light's intensity falls off with distance. InverseSquare: 1/d^2, no "
 		"cutoff (the default). Windowed: 1/d^2 times KHR_lights_punctual's window, zero at "
 		"range. Linear: full intensity inside rangeNear, linear fade to zero at range, no 1/d^2 "
 		"(classic attenuation start/end, e.g. SC2 M3 lights)."
 	)
-		.value("InverseSquare", osgx::LightFalloff::InverseSquare)
-		.value("Windowed", osgx::LightFalloff::Windowed)
-		.value("Linear", osgx::LightFalloff::Linear)
+		.value("InverseSquare", osgx::Light::Falloff::InverseSquare)
+		.value("Windowed", osgx::Light::Falloff::Windowed)
+		.value("Linear", osgx::Light::Falloff::Linear)
+	;
+
+	light
+		.def(py::init([](py::kwargs kwargs) {
+			osgx::Light result;
+
+			pyx::kwargs_init(result, kwargs);
+
+			return result;
+		}), "Constructs a Light from any subset of type/color/intensity/innerConeAngle/"
+			"outerConeAngle/falloff/range/rangeNear keywords; the rest keep their defaults (a "
+			"white point light of intensity 1 with inverse-square falloff).")
+		.def_readwrite("type", &osgx::Light::type)
+		.def_readwrite("color", &osgx::Light::color)
+		.def_readwrite("intensity", &osgx::Light::intensity)
+		.def_readwrite("innerConeAngle", &osgx::Light::innerConeAngle)
+		.def_readwrite("outerConeAngle", &osgx::Light::outerConeAngle)
+		.def_readwrite("falloff", &osgx::Light::falloff)
+		.def_readwrite("range", &osgx::Light::range)
+		.def_readwrite("rangeNear", &osgx::Light::rangeNear)
 	;
 
 	py::class_<osgx::LightSet, osg::StateAttribute, osg::ref_ptr<osgx::LightSet>>(
@@ -153,7 +207,7 @@ void bind_light(py::module_& m) {
 			"falloff"_a,
 			"range"_a=0.0f,
 			"rangeNear"_a=0.0f,
-			"Sets light `index`'s LightFalloff, leaving everything else untouched. Windowed/Linear "
+			"Sets light `index`'s Light.Falloff, leaving everything else untouched. Windowed/Linear "
 			"need range > 0 and 0 <= rangeNear <= range (ValueError otherwise). setPoint()/setSpot()/"
 			"setDirectional() reset a light to InverseSquare."
 		)
@@ -163,22 +217,70 @@ void bind_light(py::module_& m) {
 			"spotAngles/sourceRadius untouched - the primitive OrbitLightRig uses to animate an "
 			"already-configured light every frame."
 		)
+		.def(
+			"setDirection", &osgx::LightSet::setDirection, "index"_a, "direction"_a,
+			"Sets only light `index`'s direction (ray travel direction), leaving everything else "
+			"untouched - the direction counterpart of setPosition()."
+		)
+		.def(
+			"acquireIndex", &osgx::LightSet::acquireIndex,
+			"Claims and returns the lowest unclaimed light index, or None when all MAX_LIGHTS are "
+			"claimed. setPoint()/setDirectional()/setSpot() also claim their index; LightSource uses "
+			"this to share a LightSet with hand-configured lights."
+		)
+		.def(
+			"releaseIndex", &osgx::LightSet::releaseIndex, "index"_a,
+			"Disables light `index` and unclaims it."
+		)
+		.def("isClaimed", &osgx::LightSet::isClaimed, "index"_a, "Whether light `index` is claimed (see acquireIndex()).")
 		.def("getPosIntensity", &osgx::LightSet::getPosIntensity, "index"_a, "Returns light `index`'s (position.xyz, intensity.w).")
 		.def("getColor", &osgx::LightSet::getColor, "index"_a, "Returns light `index`'s color.")
 		.def(
 			"getType",
-			static_cast<osgx::LightType (osgx::LightSet::*)(std::size_t) const>(
+			static_cast<osgx::Light::Type (osgx::LightSet::*)(std::size_t) const>(
 				&osgx::LightSet::getType
 			),
 			"index"_a,
-			"Returns light `index`'s LightType."
+			"Returns light `index`'s Light.Type."
 		)
 		.def("getEnabled", &osgx::LightSet::getEnabled, "index"_a, "Returns whether light `index` is currently enabled.")
 		.def("getDirection", &osgx::LightSet::getDirection, "index"_a, "Returns light `index`'s ray travel direction.")
 		.def("getSpotAngles", &osgx::LightSet::getSpotAngles, "index"_a, "Returns light `index`'s (cos(inner), cos(outer)) cone angles.")
 		.def("getSourceRadius", &osgx::LightSet::getSourceRadius, "index"_a, "Returns light `index`'s physical source radius (0 = ideal point/spot).")
-		.def("getFalloff", &osgx::LightSet::getFalloff, "index"_a, "Returns light `index`'s LightFalloff.")
+		.def("getFalloff", &osgx::LightSet::getFalloff, "index"_a, "Returns light `index`'s Light.Falloff.")
 		.def("getRange", &osgx::LightSet::getRange, "index"_a, "Returns light `index`'s (rangeNear, range).")
+	;
+
+	py::class_<osgx::LightSource, osg::Node, osg::ref_ptr<osgx::LightSource>>(
+		m,
+		"LightSource",
+		"A scene-graph light, the osgx counterpart of osg.LightSource: every update traversal it "
+		"writes its world position and direction (its local -Z) into the LightSet in effect at its "
+		"place in the graph (OSG's StateSet inheritance, honoring OVERRIDE/PROTECTED), using a "
+		"light index it acquires from that LightSet. setLightSet() binds one explicitly instead. "
+		"The glTF loader creates these for KHR_lights_punctual lights."
+	)
+		.def(py::init<>(), "Constructs a LightSource with a default Light.")
+		.def(py::init<const osgx::Light&>(), "light"_a, "Constructs a LightSource placing `light`.")
+		.def_property(
+			"light",
+			&osgx::LightSource::getLight,
+			&osgx::LightSource::setLight,
+			"The light's description; setting it reconfigures an already acquired index."
+		)
+		.def(
+			"setLightSet", &osgx::LightSource::setLightSet, "lights"_a,
+			"Binds `lights` explicitly instead of the inherited LightSet; None returns to "
+			"inheritance. Takes effect at the next update traversal."
+		)
+		.def(
+			"getLightSet", &osgx::LightSource::getLightSet,
+			"The LightSet this node currently writes into; None before an update traversal found one."
+		)
+		.def(
+			"getIndex", &osgx::LightSource::getIndex,
+			"This node's light index in getLightSet(); None before one was acquired."
+		)
 	;
 
 	py::class_<
