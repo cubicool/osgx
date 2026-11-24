@@ -166,7 +166,7 @@ int main(int argc, char** argv) {
 
 	if(argc < 2) {
 		std::cerr
-			<< "usage: osgx-sdf <atlas.gltf>\n"
+			<< "usage: osgx-sdf <atlas.gltf>" << std::endl
 			<< "       osgx-sdf <sdf.png> <msdf.png> [pixelRange=8]" << std::endl
 		;
 

@@ -52,7 +52,10 @@ std::optional<Camera> loadCamera(const std::string& path) {
 			const tg3_error_entry* entry = errors.entry(i);
 
 			if(entry->severity == TG3_SEVERITY_ERROR) {
-				OSG_WARN << "  " << (entry->message ? entry->message : "") << std::endl;
+				OSG_WARN
+					<< "osgx::gltf::loadCamera: " << path << ": "
+					<< (entry->message ? entry->message : "") << std::endl
+				;
 			}
 		}
 

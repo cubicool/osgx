@@ -116,8 +116,11 @@ int main(int argc, char** argv) {
 		<< "Hover readback: "
 		<< (async ? "ASYNC (Texture2D + PBO)" : "SYNC (osg::Image NodeCallback)")
 		<< std::endl
-		<< "onEnter/onLeave always fired from update thread via PickHoverCallback"
-		<< std::endl;
+	;
+	OSG_NOTICE
+		<< "Hover: onEnter/onLeave always fire from the update thread via PickHoverCallback"
+		<< std::endl
+	;
 
 	std::unordered_map<uint32_t, PickEntry> objects;
 

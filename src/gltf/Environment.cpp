@@ -31,7 +31,6 @@ OSGX_ENABLE_WARNINGS
 #include <filesystem>
 #include <fstream>
 #include <span>
-#include <sstream>
 
 // ================================================================================================
 // The osgx_environment manifest loader: a glTF-shaped JSON document declaring pre-baked
@@ -195,19 +194,14 @@ osg::ref_ptr<osgx::Environment> loadEnvironment(const std::string& manifestPath)
 		OSG_NOTICE
 			<< "osgx::gltf::loadEnvironment: loaded pre-baked environment manifest \""
 			<< std::filesystem::absolute(manifestPath).lexically_normal().string()
-			<< "\" (specular=\"" << manifest.specular.uri
-			<< "\", diffuse=\"" << manifest.diffuse.uri
-			<< "\", brdfLUT=\"" << brdfLUT << "\")"
+			<< "\" (specular=\"" << manifest.specular.uri << "\" ["
+			<< osgx::describeTexture(environment->getSpecularMap())
+			<< "], diffuse=\"" << manifest.diffuse.uri << "\" ["
+			<< osgx::describeTexture(environment->getDiffuseMap())
+			<< "], brdfLUT=\"" << brdfLUT << "\" ["
+			<< osgx::describeTexture(environment->getBRDFLUT()) << "])"
 			<< std::endl
 		;
-
-		std::ostringstream summary;
-
-		summary << *environment;
-
-		std::istringstream lines(summary.str());
-
-		for(std::string line; std::getline(lines, line);) OSG_NOTICE << "  " << line << std::endl;
 	}
 
 	return environment;

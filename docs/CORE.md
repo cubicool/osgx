@@ -486,6 +486,7 @@ matters here: computed explicitly per-light, as opposed to baked/prefiltered amb
 - Light index ownership: `setPoint()`/`setDirectional()`/`setSpot()` claim their index, and `acquireIndex()` claims and returns the lowest unclaimed one (`nullopt`/`None` when all `MAX_LIGHTS` are claimed). An index stays claimed while disabled, until `releaseIndex()` disables and unclaims it; `isClaimed()` reads it back. This is how `LightSource`s share a `LightSet` with lights configured by hand.
 - `LightSource` — lights as scene-graph nodes, the counterpart of `osg::LightSource`. A `LightSource` carries a `Light` and, every update traversal, writes its world position and direction (its local -Z, the `KHR_lights_punctual` convention) into a `LightSet`, so it follows whatever transforms or animated joints sit above it with no application code. Unlike `osg::LightSource` it enables no state of its own (no `setStateSetModes()`): it finds the `LightSet` already in effect where it sits.
   - Which `LightSet`: the one in effect at the node's place in the graph, by OSG's StateSet inheritance along the update visitor's node path - the nearest one wins unless an ancestor's is `OVERRIDE` and the nearer one is not `PROTECTED`. `setLightSet()` binds one explicitly instead (`nullptr` returns to inheritance). In a deferred pipeline, put the `LightSet` on a common ancestor of the geometry pass and the lighting pass: both inherit it, and the geometry pass ignores it.
+  - A nearer `LightSet` replaces the inherited one rather than adding to it, like any `StateAttribute` with the same (type, member) - every `LightSet` claims `CAPABILITY`/member 1. Geometry under a subgraph with its own `LightSet` is lit only by that set's lights, and `LightSource`s there write only into it: this is how lights are scoped to a region (a room, a showcase). Lights meant to reach everything go in one shared `LightSet` high in the graph (`OVERRIDE` if a nearer one must not hide it). `test/osgx_LightSource.py` covers sibling branches resolving different `LightSet`s.
   - Which index: `acquireIndex()` on first contact, configured from the `Light`; released on destruction or when the node moves to a different `LightSet`. With every index claimed the node warns once, stays dark, and retries each traversal. `getLightSet()`/`getIndex()` report the binding (null/`nullopt` before the first update traversal).
   - World space is `osg::computeLocalToWorld()` of the node path: it starts after the last `ABSOLUTE_RF` camera and includes `RELATIVE_RF` cameras' view matrices (identity for osgx's render-pass cameras). It runs in update, not cull: the `LightSet` holds world space, which needs no camera, and `osgx::gltf`'s animation callback sets every joint before traversing them, so a light under an animated joint sees the current pose.
   - Limits: a `LightSource` reachable through several paths writes its one index once per path (the last visit wins); one removed from the graph but kept alive holds its index and last pose until destroyed.
@@ -596,8 +597,11 @@ stateSet->setAttributeAndModes(env);
 - `setMaxSpecularMip()` — the specular mip holding roughness 1.0. The bake constructor sets the
   bake's last level; the wrap constructor defaults to the texture's last level (Khronos-style KTX2
   prefilters need `levels - 2`).
-- `operator<<(std::ostream&, const Environment&)` - one line per map (specular, diffuse, BRDF LUT):
-  size, faces, mip levels, internal format, e.g. `specular: 256x256 x6, 9 mips, RGB32F`. For logging
+- `describeTexture(texture)` - one texture as `WxHxFACES,Nmips,FORMAT` (e.g.
+  `256x256x6,9mips,RGB32F`; a 2D texture has no `xFACES`; `none` for null). Log messages put it in
+  brackets after what it describes: `"papermill-specular.ktx2" [256x256x6,9mips,RGB32F]`.
+- `operator<<(std::ostream&, const Environment&)` - all three maps on one line, each via
+  `describeTexture()`: `specular [256x256x6,9mips,RGB32F] diffuse [...] brdfLUT [...]`. For logging
   which bake a renderer got. Python: `str(environment)`.
 - GLSL (`#pragma osgx::environment`): `ENVIRONMENT_INPUTS`; `ENVIRONMENT_SAMPLE` — Material-free
   `osgx_EnvironmentSpecular(R, roughness)`, `osgx_EnvironmentIrradiance(N)`,

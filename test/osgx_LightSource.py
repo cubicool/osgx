@@ -63,6 +63,11 @@ def test_light_keywords_set_only_what_they_name():
 	assert light.outerConeAngle == pytest.approx(math.pi / 4.0)
 
 
+def test_light_unknown_keyword_raises():
+	with pytest.raises(TypeError, match=r"^Light\(\) got an unexpected keyword argument 'outerConeAngel'$"):
+		osgx.Light(outerConeAngel=0.4)
+
+
 def test_light_set_set_direction_changes_only_the_direction():
 	lights = osgx.LightSet()
 
@@ -180,6 +185,34 @@ def test_light_source_uses_the_nearest_light_set():
 
 	assert node.getLightSet() is inner
 	assert not outer.isClaimed(0)
+
+
+def test_sibling_branches_resolve_their_own_light_sets():
+	# root <- LightSet A
+	#   +- plain group        -> LightSource (inherits A)
+	#   +- group <- LightSet B -> LightSource (B is nearer, so B)
+	outer = osgx.LightSet()
+	inner = osgx.LightSet()
+	root = lit_root(outer)
+	plain = osg.Group()
+	scoped = lit_root(inner)
+	inheriting = osgx.LightSource(osgx.Light(intensity=2.0))
+	overridden = osgx.LightSource(osgx.Light(intensity=3.0))
+
+	plain.children.append(inheriting)
+	scoped.children.append(overridden)
+	root.children.extend(plain, scoped)
+
+	update(root)
+
+	assert inheriting.getLightSet() is outer
+	assert overridden.getLightSet() is inner
+	# Each landed at index 0 of its own LightSet; neither leaked into the other.
+	assert inheriting.getIndex() == 0 and overridden.getIndex() == 0
+	assert outer.getPosIntensity(0).w == 2.0
+	assert inner.getPosIntensity(0).w == 3.0
+	assert not outer.isClaimed(1)
+	assert not inner.isClaimed(1)
 
 
 def test_light_source_honors_override_and_protected():

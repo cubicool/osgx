@@ -182,10 +182,13 @@ rotation, and any animation of the node or its ancestors.
   extension's candela/lux values read.
 - A point or spot light with a `range` uses `Light::Falloff::Windowed` (the extension's
   recommended window, zero at `range`); without one it keeps the inverse-square default.
-- The loader creates no `LightSet`: the lights appear once the model is under a node whose
-  StateSet holds one (in a deferred pipeline, a common ancestor of the geometry and lighting
-  passes). Each `LightSource` then acquires a free index on its first update traversal, after any
-  index the application claimed by hand. `MAX_LIGHTS` bounds how many are lit.
+- A model with at least one light also gets an `osgx::LightSet` on its root, so its lights work
+  wherever it is loaded (e.g. `osgx-gltf-viewer`, forward `PBRScene`). Each `LightSource` acquires
+  a free index on its first update traversal. `MAX_LIGHTS` bounds how many are lit.
+- The usual `StateAttribute` rules decide which `LightSet` wins. To use the application's own
+  instead, attach it above the model with `OVERRIDE` (the `LightSource`s and the shading both
+  follow it), or load with the `gltfSkipLightSet` option. A deferred pipeline needs one of those:
+  its lighting pass cannot see a `LightSet` under the geometry camera.
 
 Python: the loaded graph holds `osgx.LightSource`s; `getLightSet()`/`getIndex()` report where each
 one landed.

@@ -262,9 +262,15 @@ class Environment: public osg::StateAttribute {
 		mutable std::once_flag _unitsResolved;
 };
 
-// Writes the specular map, diffuse map and BRDF LUT as one line each: size, face count, mip levels
-// and internal format, e.g. "specular: 256x256 x6, 9 mips, RGB32F". Lines are separated by '\n',
-// with no trailing newline.
+// One texture as "WxHxFACES,Nmips,FORMAT" (e.g. "256x256x6,9mips,RGB32F"; a 2D texture has no
+// "xFACES"), from its first image if it has one (loaded), else from its allocated size and
+// internal format (rendered); "none" for null. Log messages put it in brackets after the thing it
+// describes: `"papermill-specular.ktx2" [256x256x6,9mips,RGB32F]`.
+std::string describeTexture(const osg::TextureCubeMap* texture);
+std::string describeTexture(const osg::Texture2D* texture);
+
+// Writes the specular map, diffuse map and BRDF LUT on one line, each described by
+// describeTexture(): "specular [256x256x6,9mips,RGB32F] diffuse [...] brdfLUT [...]".
 std::ostream& operator<<(std::ostream& output, const Environment& environment);
 
 // The `#pragma osgx::environment` catalog (ENVIRONMENT_INPUTS, ENVIRONMENT_SAMPLE,

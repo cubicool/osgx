@@ -135,8 +135,10 @@ int main(int argc, char** argv) {
 
 	OSG_NOTICE
 		<< "Pick FBO: " << pickW << "x" << pickH
-		<< "  window: " << W << "x" << H << std::endl
-		<< " readback: "
+		<< ", window: " << W << "x" << H << std::endl
+	;
+	OSG_NOTICE
+		<< "Pick readback: "
 		<< (
 			useAsync && pick1x1 ? "ASYNC (Texture2D + PBO, 1x1 sub-frustum, continuous hover)" :
 			useAsync            ? "ASYNC (Texture2D + PBO, click)" :
@@ -144,9 +146,11 @@ int main(int argc, char** argv) {
 			smallPick           ? "SYNC (osg::Image, small FBO scaled coords)" :
 			                      "SYNC (osg::Image, full FBO)"
 		) << std::endl
-		<< "   region: " << pickSize << "x" << pickSize
-		<< " - left-click to pick"
-		<< std::endl;
+	;
+	OSG_NOTICE
+		<< "Pick region: " << pickSize << "x" << pickSize
+		<< " - left-click to pick" << std::endl
+	;
 
 	auto scene = createScene();
 

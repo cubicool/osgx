@@ -28,11 +28,9 @@ def test_str_reports_each_map():
 
 	environment = osgx.Environment(cube(256, GL_RGB32F, 9), cube(32, GL_RGB16F), lut)
 
-	assert str(environment).split("\n") == [
-		"specular: 256x256 x6, 9 mips, RGB32F",
-		"diffuse: 32x32 x6, 1 mip, RGB16F",
-		"brdfLUT: 64x64, 1 mip, RG16F",
-	]
+	assert str(environment) == (
+		"specular [256x256x6,9mips,RGB32F] diffuse [32x32x6,1mip,RGB16F] brdfLUT [64x64,1mip,RG16F]"
+	)
 
 def test_str_unknown_format_is_hex():
 	lut = osg.Texture2D(size=(16, 16))
@@ -40,10 +38,10 @@ def test_str_unknown_format_is_hex():
 
 	environment = osgx.Environment(cube(8, 0x1234), cube(8, GL_RGB32F), lut)
 
-	assert str(environment).split("\n")[0] == "specular: 8x8 x6, 1 mip, 0x1234"
+	assert str(environment).startswith("specular [8x8x6,1mip,0x1234] ")
 
 def test_str_empty_environment():
-	assert str(osgx.Environment()).split("\n") == ["specular: none", "diffuse: none", "brdfLUT: none"]
+	assert str(osgx.Environment()) == "specular [none] diffuse [none] brdfLUT [none]"
 
 @pytest.fixture
 def bakes(tmp_path, monkeypatch):

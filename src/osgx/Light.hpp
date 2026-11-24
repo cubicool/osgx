@@ -595,6 +595,13 @@ struct FlickerLightRig: public osg::NodeCallback {
 // LightSet therefore belongs on a common ancestor of the geometry pass and the lighting pass (both
 // inherit it; the geometry pass ignores it).
 //
+// A nearer LightSet REPLACES the inherited one rather than adding to it, like any StateAttribute
+// with the same (type, member): every LightSet claims CAPABILITY/member 1. Geometry under a
+// subgraph with its own LightSet is lit only by that LightSet's lights, and a LightSource there
+// writes only into it - which is what scopes lights to a region (a room, a showcase). Lights meant
+// to reach everything belong in one shared LightSet high in the graph (OVERRIDE if a nearer one
+// must not hide it).
+//
 // Which light index: the LightSource calls LightSet::acquireIndex() the first time it finds a
 // LightSet, configures that index from its Light, and releases it on destruction or when it moves
 // to a different LightSet. Indices the application configured by hand stay claimed, so hand-built

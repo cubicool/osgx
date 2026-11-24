@@ -34,7 +34,7 @@ them by the viewport origin.
 
 `dockReserve = false` draws the docked window over the full-window scene instead (the previous
 behavior), and `Dock::NONE` gives a free-floating window. Python: `osgx.imgui.Options(dock=...,
-dock_width=..., dock_reserve=...)`.
+dockWidth=..., dockReserve=...)`.
 
 ## Two ways to get Dear ImGui: vendored, or your own
 

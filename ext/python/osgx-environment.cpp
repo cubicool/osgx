@@ -121,8 +121,8 @@ void bind_environment(py::module_& m) {
 
 				return text.str();
 			},
-			"The specular map, diffuse map and BRDF LUT, one line each: size, face count, mip levels "
-			"and internal format (C++ operator<<)."
+			"The specular map, diffuse map and BRDF LUT on one line, e.g. \"specular "
+			"[256x256x6,9mips,RGB32F] diffuse [...] brdfLUT [...]\" (C++ operator<<)."
 		)
 	;
 }

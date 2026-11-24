@@ -14,16 +14,16 @@
 
 namespace pybind11x {
 	template<>
-	void kwargs_init_own(osgx::imgui::Options& self, const py::kwargs& kwargs) {
-		if(kwargs.contains("show_gpu_info")) self.showGPUInfo = kwargs["show_gpu_info"].cast<bool>();
+	void kwargs_init_own(osgx::imgui::Options& self, kwargs_consumer& kwargs) {
+		if(auto v = kwargs.pop<bool>("showGPUInfo")) self.showGPUInfo = *v;
 
-		if(kwargs.contains("show_frame_info")) self.showFrameInfo = kwargs["show_frame_info"].cast<bool>();
+		if(auto v = kwargs.pop<bool>("showFrameInfo")) self.showFrameInfo = *v;
 
-		if(kwargs.contains("dock")) self.dock = kwargs["dock"].cast<osgx::imgui::Dock>();
+		if(auto v = kwargs.pop<osgx::imgui::Dock>("dock")) self.dock = *v;
 
-		if(kwargs.contains("dock_width")) self.dockWidth = kwargs["dock_width"].cast<float>();
+		if(auto v = kwargs.pop<float>("dockWidth")) self.dockWidth = *v;
 
-		if(kwargs.contains("dock_reserve")) self.dockReserve = kwargs["dock_reserve"].cast<bool>();
+		if(auto v = kwargs.pop<bool>("dockReserve")) self.dockReserve = *v;
 	}
 }
 
@@ -56,13 +56,13 @@ void bind_imgui(py::module_& m_imgui) {
 			pyx::kwargs_init(result, kwargs);
 
 			return result;
-		}), "Constructs Options from any subset of show_gpu_info/show_frame_info/dock/dock_width/dock_reserve keywords.")
-		.def_readwrite("show_gpu_info", &osgx::imgui::Options::showGPUInfo, "Whether the window shows a GPU info header.")
-		.def_readwrite("show_frame_info", &osgx::imgui::Options::showFrameInfo, "Whether the window shows a frame info header.")
+		}), "Constructs Options from any subset of showGPUInfo/showFrameInfo/dock/dockWidth/dockReserve keywords.")
+		.def_readwrite("showGPUInfo", &osgx::imgui::Options::showGPUInfo, "Whether the window shows a GPU info header.")
+		.def_readwrite("showFrameInfo", &osgx::imgui::Options::showFrameInfo, "Whether the window shows a frame info header.")
 		.def_readwrite("dock", &osgx::imgui::Options::dock, "Which edge (if any) the window pins itself to.")
-		.def_readwrite("dock_width", &osgx::imgui::Options::dockWidth, "Window width in pixels when docked LEFT/RIGHT.")
+		.def_readwrite("dockWidth", &osgx::imgui::Options::dockWidth, "Window width in pixels when docked LEFT/RIGHT.")
 		.def_readwrite(
-			"dock_reserve",
+			"dockReserve",
 			&osgx::imgui::Options::dockReserve,
 			"Docked only (default True): while the window is expanded, shrink the view's master camera "
 			"viewport to the rest of the window (projection rescaled to its aspect), so the panel never "
@@ -82,17 +82,17 @@ void bind_imgui(py::module_& m_imgui) {
 		.def(
 			py::init(&osgx::imgui::SectionOptions::create),
 			"expand"_a=false,
-			"default_open"_a=false,
+			"defaultOpen"_a=false,
 			"Constructs section options. `expand`=True divides up leftover vertical space among "
 			"expanding sections (meant for the rare section that should grow, like a scrolling "
-			"profiler table). `default_open`=True starts the section's CollapsingHeader open."
+			"profiler table). `defaultOpen`=True starts the section's CollapsingHeader open."
 		)
 		.def_readwrite(
 			"expand", &osgx::imgui::SectionOptions::expand,
 			"True: this section shares leftover vertical space after non-expanding sections draw at natural height."
 		)
 		.def_readwrite(
-			"default_open", &osgx::imgui::SectionOptions::defaultOpen,
+			"defaultOpen", &osgx::imgui::SectionOptions::defaultOpen,
 			"True: this section's CollapsingHeader starts open instead of collapsed."
 		)
 	;
@@ -111,7 +111,7 @@ void bind_imgui(py::module_& m_imgui) {
 			"label"_a,
 			"fn"_a,
 			"options"_a=osgx::imgui::SectionOptions(),
-			"Adds a named section: `fn(render_info)` is called to draw its contents inside a "
+			"Adds a named section: `fn(renderInfo)` is called to draw its contents inside a "
 			"CollapsingHeader each frame draw() runs."
 		)
 		.def("removeSection", &osgx::imgui::Panel::removeSection, "label"_a, "Removes the section named `label`, if present.")
@@ -119,7 +119,7 @@ void bind_imgui(py::module_& m_imgui) {
 		.def(
 			"setSectionOpen", &osgx::imgui::Panel::setSectionOpen, "label"_a, "open"_a,
 			"Forces section `label`'s CollapsingHeader open/closed every frame, overriding both "
-			"user toggling and the section's own default_open seed. For app-driven cases (e.g. a "
+			"user toggling and the section's own defaultOpen seed. For app-driven cases (e.g. a "
 			"gallery expanding whatever item was just clicked), not a general set-once API."
 		)
 		.def(
@@ -131,14 +131,14 @@ void bind_imgui(py::module_& m_imgui) {
 			"addStatsSection",
 			&osgx::imgui::Panel::addStatsSection,
 			"viewer"_a,
-			"default_open"_a=false,
+			"defaultOpen"_a=false,
 			"Adds a built-in \"Stats\" section showing osgViewer::Viewer stats."
 		)
 		.def(
 			"addProfilerSection",
 			&osgx::imgui::Panel::addProfilerSection,
 			"view"_a,
-			"default_open"_a=false,
+			"defaultOpen"_a=false,
 			"Adds a built-in \"Profiler\" section: attaches an osgx.debug profiler to the view's "
 			"viewer and shows per-drawable draw CPU/GPU time in scene order, with draw order, "
 			"GPU-share bars and a SYNC/ASYNC toggle."
@@ -151,18 +151,18 @@ void bind_imgui(py::module_& m_imgui) {
 			>(&osgx::imgui::Panel::addTextureSection),
 			"view"_a,
 			"root"_a,
-			"default_open"_a=false,
+			"defaultOpen"_a=false,
 			"Adds a built-in \"Textures\" section listing every osg.Texture found under `root`."
 		)
 		.def(
 			"addTextureSection",
 			py::overload_cast<osgViewer::View&, bool>(&osgx::imgui::Panel::addTextureSection),
 			"view"_a,
-			"default_open"_a=false,
+			"defaultOpen"_a=false,
 			"Adds a built-in \"Textures\" section listing every osg.Texture found under `view`'s scene data."
 		)
 		.def(
-			"draw", &osgx::imgui::Panel::draw, "render_info"_a,
+			"draw", &osgx::imgui::Panel::draw, "renderInfo"_a,
 			"Draws every section's contents inside the host's already-begun ImGui window."
 		)
 	;
@@ -186,9 +186,9 @@ void bind_imgui(py::module_& m_imgui) {
 			// Viewer's py::class_ lists it as a base).
 			py::init<osgViewer::View&, osg::Camera*, osgx::imgui::Options>(),
 			"viewer"_a,
-			"draw_camera"_a=nullptr,
+			"drawCamera"_a=nullptr,
 			"options"_a=osgx::imgui::Options(),
-			"Constructs a Widget for `viewer`. `draw_camera` defaults to the viewer's own camera; "
+			"Constructs a Widget for `viewer`. `drawCamera` defaults to the viewer's own camera; "
 			"pass a different one for a multi-camera setup where ImGui should draw on a specific pass."
 		)
 		.def(
@@ -223,14 +223,14 @@ void bind_imgui(py::module_& m_imgui) {
 			"addStatsSection",
 			&osgx::imgui::Widget::addStatsSection,
 			"viewer"_a,
-			"default_open"_a=false,
+			"defaultOpen"_a=false,
 			"Adds a built-in \"Stats\" section showing osgViewer::Viewer stats."
 		)
 		.def(
 			"addProfilerSection",
 			&osgx::imgui::Widget::addProfilerSection,
 			"view"_a,
-			"default_open"_a=false,
+			"defaultOpen"_a=false,
 			"Adds a built-in \"Profiler\" section: attaches an osgx.debug profiler to the view's "
 			"viewer and shows per-drawable draw CPU/GPU time in scene order, with draw order, "
 			"GPU-share bars and a SYNC/ASYNC toggle."
@@ -242,14 +242,14 @@ void bind_imgui(py::module_& m_imgui) {
 			),
 			"view"_a,
 			"root"_a,
-			"default_open"_a=false,
+			"defaultOpen"_a=false,
 			"Adds a built-in \"Textures\" section listing every osg.Texture found under `root`."
 		)
 		.def(
 			"addTextureSection",
 			py::overload_cast<osgViewer::View&, bool>(&osgx::imgui::Widget::addTextureSection),
 			"view"_a,
-			"default_open"_a=false,
+			"defaultOpen"_a=false,
 			"Adds a built-in \"Textures\" section listing every osg.Texture found under `view`'s scene data."
 		)
 	;

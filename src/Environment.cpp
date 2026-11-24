@@ -82,34 +82,26 @@ std::string formatName(GLint format) {
 	return name.str();
 }
 
-// "<label>: WxH xFACES, N mips, FORMAT" from the texture's first image if it has one (loaded),
-// else from its allocated size and internal format (rendered).
+// "WxHxFACES,Nmips,FORMAT" (no "xFACES" for one face) from the texture's first image if it has
+// one (loaded), else from its allocated size and internal format (rendered); "none" without one.
 template<typename TextureType>
-void writeTexture(
-	std::ostream& output,
-	const char* label,
-	const TextureType* texture,
-	unsigned int faces
-) {
-	output << label << ": ";
-
-	if(!texture) {
-		output << "none";
-
-		return;
-	}
+std::string describe(const TextureType* texture, unsigned int faces) {
+	if(!texture) return "none";
 
 	const osg::Image* image = texture->getImage(0);
 	const int width = image ? image->s() : texture->getTextureWidth();
 	const int height = image ? image->t() : texture->getTextureHeight();
 	const GLint format = image ? image->getInternalTextureFormat() : texture->getInternalFormat();
 	const unsigned int mips = mipLevelCount(texture);
+	std::ostringstream output;
 
 	output << width << "x" << height;
 
-	if(faces > 1) output << " x" << faces;
+	if(faces > 1) output << "x" << faces;
 
-	output << ", " << mips << (mips == 1 ? " mip, " : " mips, ") << formatName(format);
+	output << "," << mips << (mips == 1 ? "mip," : "mips,") << formatName(format);
+
+	return output.str();
 }
 
 // Valid and bindable, never sampled meaningfully: stands in until setSpecularMap() replaces it.
@@ -335,14 +327,20 @@ void Environment::setDiffuseMap(osg::TextureCubeMap* diffuseMap) {
 	_diffuseMap = diffuseMap;
 }
 
-std::ostream& operator<<(std::ostream& output, const Environment& environment) {
-	writeTexture(output, "specular", environment.getSpecularMap(), 6);
-	output << '\n';
-	writeTexture(output, "diffuse", environment.getDiffuseMap(), 6);
-	output << '\n';
-	writeTexture(output, "brdfLUT", environment.getBRDFLUT(), 1);
+std::string describeTexture(const osg::TextureCubeMap* texture) {
+	return describe(texture, 6);
+}
 
-	return output;
+std::string describeTexture(const osg::Texture2D* texture) {
+	return describe(texture, 1);
+}
+
+std::ostream& operator<<(std::ostream& output, const Environment& environment) {
+	return output
+		<< "specular [" << describeTexture(environment.getSpecularMap()) << "] "
+		<< "diffuse [" << describeTexture(environment.getDiffuseMap()) << "] "
+		<< "brdfLUT [" << describeTexture(environment.getBRDFLUT()) << "]"
+	;
 }
 
 void Environment::setMaxSpecularMip(float maxSpecularMip) {

@@ -10,26 +10,22 @@ OSGX_ENABLE_WARNINGS
 
 namespace pybind11x {
 	template<>
-	void kwargs_init_own(osgx::Light& self, const py::kwargs& kwargs) {
-		if(kwargs.contains("type")) self.type = kwargs["type"].cast<osgx::Light::Type>();
+	void kwargs_init_own(osgx::Light& self, kwargs_consumer& kwargs) {
+		if(auto v = kwargs.pop<osgx::Light::Type>("type")) self.type = *v;
 
-		if(kwargs.contains("color")) self.color = kwargs["color"].cast<osg::Vec3>();
+		if(auto v = kwargs.pop<osg::Vec3>("color")) self.color = *v;
 
-		if(kwargs.contains("intensity")) self.intensity = kwargs["intensity"].cast<float>();
+		if(auto v = kwargs.pop<float>("intensity")) self.intensity = *v;
 
-		if(kwargs.contains("innerConeAngle")) {
-			self.innerConeAngle = kwargs["innerConeAngle"].cast<float>();
-		}
+		if(auto v = kwargs.pop<float>("innerConeAngle")) self.innerConeAngle = *v;
 
-		if(kwargs.contains("outerConeAngle")) {
-			self.outerConeAngle = kwargs["outerConeAngle"].cast<float>();
-		}
+		if(auto v = kwargs.pop<float>("outerConeAngle")) self.outerConeAngle = *v;
 
-		if(kwargs.contains("falloff")) self.falloff = kwargs["falloff"].cast<osgx::Light::Falloff>();
+		if(auto v = kwargs.pop<osgx::Light::Falloff>("falloff")) self.falloff = *v;
 
-		if(kwargs.contains("range")) self.range = kwargs["range"].cast<float>();
+		if(auto v = kwargs.pop<float>("range")) self.range = *v;
 
-		if(kwargs.contains("rangeNear")) self.rangeNear = kwargs["rangeNear"].cast<float>();
+		if(auto v = kwargs.pop<float>("rangeNear")) self.rangeNear = *v;
 	}
 }
 

@@ -90,6 +90,21 @@ public:
 			osg::StateAttribute::ON
 		);
 
+		// A model with KHR_lights_punctual lights gets a LightSet on its root, so its LightSources
+		// light it wherever it is loaded. The usual StateAttribute rules decide what wins: an
+		// application's own LightSet attached with OVERRIDE above the model replaces this one, for
+		// both the LightSources and the shading. A deferred pipeline needs gltfSkipLightSet (the
+		// lighting pass cannot see a LightSet under the geometry camera).
+		if(_lightCount) {
+			if(_shouldAddLightSet()) {
+				root->getOrCreateStateSet()->setAttributeAndModes(new osgx::LightSet());
+
+				GLTF_NOTIFY(1) << "added a LightSet for " << _lightCount << " light(s)" << std::endl;
+			}
+
+			else GLTF_NOTIFY(1) << "LightSet disabled by gltfSkipLightSet option" << std::endl;
+		}
+
 		return root;
 	}
 
@@ -104,6 +119,7 @@ private:
 	MeshBuilder _meshBuilder;
 	std::vector<osg::observer_ptr<osg::MatrixTransform>> _nodeTransforms;
 	std::uint64_t _nodesBuilt = 0;
+	std::size_t _lightCount = 0;
 
 	osg::Node* _createNode(int nodeIdx, unsigned depth = 0) {
 		if(nodeIdx < 0 || static_cast<std::uint32_t>(nodeIdx) >= _model.nodes_count) return nullptr;
@@ -181,7 +197,11 @@ private:
 		}
 
 		if(node.light >= 0) {
-			if(osgx::LightSource* source = _createLight(node.light, depth)) transform->addChild(source);
+			if(osgx::LightSource* source = _createLight(node.light, depth)) {
+				transform->addChild(source);
+
+				_lightCount++;
+			}
 		}
 
 		for(std::uint32_t childSlot = 0; childSlot < node.children_count; childSlot++) {
@@ -256,6 +276,13 @@ private:
 			_nodeTransforms,
 			root,
 			skipAnimation
+		);
+	}
+
+	bool _shouldAddLightSet() const {
+		return !(
+			_readOptions &&
+			_readOptions->getOptionString().find("gltfSkipLightSet") != std::string::npos
 		);
 	}
 

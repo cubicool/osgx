@@ -55,32 +55,85 @@ def light_sources(node):
 			yield from light_sources(child)
 
 
-@pytest.fixture
-def lit_model(tmp_path):
+def load(tmp_path, document, option_string=None):
 	path = tmp_path / "lights.gltf"
 
-	path.write_text(json.dumps(DOCUMENT))
+	path.write_text(json.dumps(document))
 
-	model = osgx.gltf.readNodeFile(str(path), StopEvent(), osgx.gltf.AsyncProgress())
+	options = None
+
+	if option_string:
+		options = osgDB.Options()
+		options.optionString = option_string
+
+	model = osgx.gltf.readNodeFile(str(path), StopEvent(), osgx.gltf.AsyncProgress(), options)
 
 	assert model is not None
 
-	lights = osgx.LightSet()
+	return model
+
+
+def update_under(model, lights=None, flags=osg.StateAttribute.ON):
+	"""Puts `model` under a new root (holding `lights`, if given) and runs one update traversal."""
+
 	root = osg.Group()
 
-	root.stateSet.attributes.append(lights)
+	if lights is not None:
+		root.stateSet.attributes.append((lights, flags))
+
 	root.children.append(model)
 	root.accept(osgUtil.UpdateVisitor())
 
-	return lights, {node.name: node for node in light_sources(model)}
+	return {node.name: node for node in light_sources(model)}
+
+
+@pytest.fixture
+def lit_model(tmp_path):
+	nodes = update_under(load(tmp_path, DOCUMENT))
+
+	return nodes["lamp"].getLightSet(), nodes
 
 
 def test_loader_creates_a_light_source_per_light(lit_model):
 	lights, nodes = lit_model
 
 	assert sorted(nodes) == ["lamp", "spot", "sun"]
-	assert all(node.getLightSet() is lights for node in nodes.values())
 	assert sorted(node.getIndex() for node in nodes.values()) == [0, 1, 2]
+
+
+def test_loader_adds_a_light_set_when_the_file_has_lights(lit_model):
+	lights, nodes = lit_model
+
+	# No LightSet above the model: the LightSources found the one the loader put on its root.
+	assert isinstance(lights, osgx.LightSet)
+	assert all(node.getLightSet() is lights for node in nodes.values())
+
+
+def test_loader_adds_no_light_set_without_lights(tmp_path):
+	document = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{}]}
+	model = load(tmp_path, document)
+	probe = osgx.LightSource()
+
+	# A LightSource placed in the model only finds a LightSet if the loader added one.
+	model.children.append(probe)
+	update_under(model)
+
+	assert probe.getLightSet() is None
+
+
+def test_application_light_set_with_override_wins(tmp_path):
+	application = osgx.LightSet()
+	flags = osg.StateAttribute.ON | osg.StateAttribute.OVERRIDE
+	nodes = update_under(load(tmp_path, DOCUMENT), application, flags)
+
+	assert all(node.getLightSet() is application for node in nodes.values())
+
+
+def test_skip_light_set_option_leaves_the_application_light_set(tmp_path):
+	application = osgx.LightSet()
+	nodes = update_under(load(tmp_path, DOCUMENT, "gltfSkipLightSet"), application)
+
+	assert all(node.getLightSet() is application for node in nodes.values())
 
 
 def test_point_light_with_range_is_windowed(lit_model):
