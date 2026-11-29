@@ -235,9 +235,19 @@ void applyHooks(osg::Program* program, const HookList& hooks, const HookList& de
 
 namespace {
 
+// The include-guard macro for one catalog library: OSGX_LIB_<namespace>_<lib>, both parts
+// normalized the way pragma names are matched (so every alias of a library shares one guard).
+// Normalized parts are alphanumeric only, so the guard never contains the "__" GLSL reserves.
+std::string shaderLibGuard(std::string_view namespaceName, std::string_view libName) {
+	return "OSGX_LIB_" + normalizeShaderLibName(namespaceName) + "_" + normalizeShaderLibName(libName);
+}
+
 // Expands `src`, then (recursively) each library it pulls in. `expanding` holds the
 // "<namespace> <lib>" keys of the libraries currently being expanded, so a library that pulls
-// itself in (directly or through others) throws instead of recursing forever.
+// itself in (directly or through others) throws instead of recursing forever. Each spliced
+// library is wrapped in an include guard (see shaderLibGuard()), so the GLSL preprocessor keeps
+// only the first ACTIVE copy of a library requested more than once - which respects #if/#else
+// branches and comments, unlike deduplicating the text here.
 std::string expandShaderLibs(
 	std::string_view src,
 	const std::vector<detail::ShaderLibCatalog>& catalogs,
@@ -276,8 +286,12 @@ std::string expandShaderLibs(
 					auto key = catalog.namespaceName + " " + std::string(lib.name);
 					if(std::find(expanding.begin(), expanding.end(), key) != expanding.end()) throw std::runtime_error("osgx::resolveShaderLibs: #pragma " + key + " pulls itself in");
 					expanding.push_back(std::move(key));
-					expanded += expandShaderLibs(lib.source, catalogs, expanding);
+					auto body = expandShaderLibs(lib.source, catalogs, expanding);
 					expanding.pop_back();
+					if(!body.empty() && body.back() != LINE_FEED) body += LINE_FEED;
+					const auto guard = shaderLibGuard(catalog.namespaceName, lib.name);
+					if(!expanded.empty()) expanded += LINE_FEED;
+					expanded += "#ifndef " + guard + LINE_FEED + "#define " + guard + LINE_FEED + body + "#endif";
 				}
 				if(!all) for(const auto name : requested) if(!std::any_of(catalog.libs.begin(), catalog.libs.end(), [name](const auto& lib) { return shaderLibNameMatches(name, lib); })) throw std::runtime_error("osgx::resolveShaderLibs: unknown #pragma " + std::string(namespaceName) + " lib '" + std::string(name) + "'");
 				replacement = std::move(expanded);

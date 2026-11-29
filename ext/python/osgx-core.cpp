@@ -6,6 +6,8 @@
 #include "osgx/Shader.hpp"
 #include "osgx/Viewpoint.hpp"
 
+#include <deque>
+
 namespace osgx_python {
 
 // Only the TrackballManipulator instantiation is bound for now - the only Base actually verified
@@ -839,6 +841,36 @@ void bind_core(py::module_& m) {
 		&osgx::resolveShaderLibs,
 		"src"_a,
 		"Expand registered '#pragma osgx::...' lines into their GLSL source."
+	);
+
+	// The C++ registry keeps string_views into the caller's storage (static constants in C++), so
+	// the Python strings are copied into a deque: its elements never move and live for the rest of
+	// the process, like the registry itself.
+	m.def(
+		"registerShaderLibs",
+		[](
+			const std::string& namespaceName,
+			const std::vector<std::tuple<std::string, std::string, std::string>>& libs
+		) {
+			static std::deque<std::string> storage;
+
+			std::vector<osgx::ShaderLib> entries;
+
+			entries.reserve(libs.size());
+
+			for(const auto& [name, glslName, source] : libs) entries.push_back({
+				storage.emplace_back(name),
+				storage.emplace_back(glslName),
+				storage.emplace_back(source)
+			});
+
+			osgx::registerShaderLibs(namespaceName, entries);
+		},
+		"namespace"_a,
+		"libs"_a,
+		"Register a shader-library catalog: `libs` is a list of (name, glslName, source) tuples, "
+		"expanded by '#pragma <namespace> <name>[,<name>...]' in resolveShaderLibs(). Re-registering "
+		"an identical library is a no-op; a different one under the same name raises."
 	);
 
 	m.def(

@@ -366,9 +366,22 @@ exporter, a hand-authored PNG) - osgx only ever consumes them, never generates t
 Generic, line-oriented GLSL library expansion — a reusable snippet catalog rather than a
 project-specific search-and-replace pass. Register one or more catalogs (`osgx::registerShaderLibs()`),
 then expand `#pragma` directives in shader source via `osgx::resolveShaderLibs()`. Registered
-namespace/library names are case-insensitive; a pragma accepts comma-separated library names,
-optional GLSL-function aliases, and `*` to expand an entire catalog in registration order. See the
-worked example in the main [README](../README.md#osgxhpp--public-headers).
+namespace names are case-insensitive; library names also ignore non-alphanumerics and a leading
+`osgx_`, and a library's GLSL-function alias matches too. A pragma accepts comma-separated library
+names, or `*` for a whole catalog; either way the libraries are spliced in registration order, not
+request order. A trailing `// comment` is ignored, and pragmas for unregistered namespaces (e.g.
+OSG's `import_defines`) are left untouched.
+
+- A library's own source is expanded the same way, so libraries may pull in other libraries; one
+  that pulls itself in (directly or through others) throws, as do an unknown library name and an
+  empty pragma.
+- Every request is spliced, wrapped in an include guard (`#ifndef OSGX_LIB_<namespace>_<lib>` /
+  `#define` / `#endif`, like a C header), so the GLSL preprocessor compiles only the first *active*
+  copy of a library requested more than once - directly, through other libraries, or in several
+  `#if`/`#else` branches. Guards are per shader object: a library with function bodies still
+  belongs in only one shader object per Program.
+- Python: `osgx.resolveShaderLibs(src)` and `osgx.registerShaderLibs(namespace, [(name, glslName,
+  source), ...])`.
 
 This header also holds `Hook`/`HookList`/`applyHooks()` — the shader-object *substitution*
 counterpart to the text-splicing above. A Program-building call site (e.g.

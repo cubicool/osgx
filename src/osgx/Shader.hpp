@@ -35,7 +35,10 @@ void registerShaderLibs(std::string_view namespaceName, std::span<const ShaderLi
 // directive in `src` whose namespace matches a registered catalog, inline-splicing the matching
 // libraries' source. A library's own source is expanded the same way before it is spliced in, so
 // a library may pull in other libraries; one that pulls itself in (directly or through others)
-// throws. Nothing is deduplicated: a library pulled in twice is spliced twice. Pragmas for
+// throws. Every request is spliced, wrapped in an include guard (#ifndef OSGX_LIB_<namespace>_<lib>
+// / #define / #endif, like a C header), so the GLSL preprocessor compiles only the first ACTIVE
+// copy of a library requested more than once - directly, through other libraries, or in several
+// #if/#else branches. Pragmas for
 // namespaces that were never registered are left untouched --
 // this lets callers compose osgx's own snippet expansion with OSG's own state-driven shader
 // variant pragmas (#pragma import_defines(...), import_modes(...), requires(...)) in the same
