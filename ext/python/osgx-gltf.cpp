@@ -822,6 +822,9 @@ void bind_gltf(py::module_& m_gltf) {
 	;
 
 	m_gltf.attr("KHRONOS_ENVIRONMENT_ROTATION") = osgx::gltf::KHRONOS_ENVIRONMENT_ROTATION;
+	// User-value names holding each loaded object's glTF extras/extensions JSON text (Reader.hpp).
+	m_gltf.attr("EXTRAS_USER_VALUE") = osgx::gltf::EXTRAS_USER_VALUE;
+	m_gltf.attr("EXTENSIONS_USER_VALUE") = osgx::gltf::EXTENSIONS_USER_VALUE;
 
 	m_gltf.def(
 		"loadEnvironment",
@@ -999,7 +1002,7 @@ void bind_gltf(py::module_& m_gltf) {
 			"polled rather than pushed - this function never touches Python once it starts. "
 			"`options` is a plain osgDB.Options (its optionString reaches the same "
 			"gltfSkipNormals/gltfZUp/gltfSkipSpecGlossBake/gltfSkipAnimation/gltfSkipSkinning/"
-			"gltfSkipLightSet/"
+			"gltfSkipLightSet/gltfSkipExtras/"
 			"gltfStripPNGColorMetadata flags osgDB.readNodeFile()'s options honor; gltfZUp "
 			"declares the asset already Z-up and skips the Y-up to Z-up rotation, it does not "
 			"request Z-up output, which is the default)."

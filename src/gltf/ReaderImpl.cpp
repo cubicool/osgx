@@ -211,6 +211,12 @@ osgDB::ReaderWriter::ReadResult ReaderImpl::read(
 	opts.stream = progress ? &stream : nullptr;
 	opts.fs.read_file = &tg3_read_file;
 	opts.fs.free_file = &tg3_free_file;
+	// Keeps each object's extras/extensions as their original JSON text, which the scene builder
+	// attaches as user values (Reader.hpp EXTRAS_USER_VALUE/EXTENSIONS_USER_VALUE).
+	opts.store_original_json = !(
+		readOptions &&
+		readOptions->getOptionString().find("gltfSkipExtras") != std::string::npos
+	);
 
 	tg3_error_code rc = tinygltf3::parse_file(model, errors, location.c_str(), &opts);
 

@@ -27,6 +27,10 @@ public:
 		supportsOption("gltfSkipAnimation", "Do not load animations");
 		supportsOption("gltfSkipSkinning", "Do not apply skins; meshes stay in their bind pose");
 		supportsOption(
+			"gltfSkipExtras",
+			"Do not keep glTF extras/extensions as \"gltf.extras\"/\"gltf.extensions\" user values"
+		);
+		supportsOption(
 			"gltfSkipLightSet",
 			"Do not add a LightSet to models with KHR_lights_punctual lights (e.g. deferred rendering)"
 		);

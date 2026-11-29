@@ -287,7 +287,7 @@ vec3 osgx_SphereLightDir(vec3 toLightCenter, vec3 R, float sourceRadius) {
 // way pyosg_dice.py's hand-copied loop did. The DEFINITION lives in DIRECT_LIGHTING_HOOK_DEFAULT
 // below, a fully self-contained, SEPARATELY compiled osg::Shader object added alongside the
 // consumer's own - GLSL's ordinary cross-shader-object linking resolves the call at Program-link
-// time, exactly like osgSlug's SHADER_VERT calling osgSlug_Vertex(data) defined in a separate hook
+// time, exactly like osgSlug's SHADER_VERT calling osgSlug_VertexHook(data) defined in a separate hook
 // shader object. A caller that genuinely needs different direct-light shading (not just different
 // material response, which osgx_Material/MATERIAL_STRUCT already covers) supplies its own shader
 // object defining osgx_DirectLighting() instead of adding DIRECT_LIGHTING_HOOK_DEFAULT - same override

@@ -100,6 +100,8 @@ void MaterialBuilder::applyMaterial(
 
 	materialAttr->setName(tg3_to_string(mat.name));
 
+	attachExtras(materialAttr.get(), mat.ext);
+
 	// sRGB: per the glTF spec, baseColor/diffuse and emissive textures
 	// are authored in sRGB gamma space; normal and ORM (occlusion/
 	// roughness/metallic) textures are linear data, not color, and

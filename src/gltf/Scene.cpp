@@ -80,6 +80,8 @@ public:
 			}
 		}
 
+		attachExtras(root, _model.ext);
+
 		_installAnimationCallback(root);
 
 		if(_shouldAttachSkins()) attachSkins(_nodeTransforms, _skins);
@@ -179,6 +181,8 @@ private:
 
 		_nodeTransforms[nodeIndex] = transform;
 
+		attachExtras(transform, node.ext);
+
 		if(node.skin >= 0) {
 			const std::size_t skinIndex = static_cast<std::size_t>(node.skin);
 
@@ -254,6 +258,8 @@ private:
 		auto* lightSource = new osgx::LightSource(light);
 
 		lightSource->setName(tg3_to_string(gltfLight.name));
+
+		attachExtras(lightSource, gltfLight.ext);
 
 		GLTF_NOTIFY(depth)
 			<< "light '" << lightSource->getName() << "' " << type

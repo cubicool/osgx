@@ -2,9 +2,14 @@
 
 #include "osgx/Warnings.hpp"
 
+#include "osgx/gltf/Reader.hpp"
+
 OSGX_DISABLE_WARNINGS
 
 #include "tiny_gltf_v3.h"
+
+#include <osg/Object>
+#include <osg/ValueObject>
 
 OSGX_ENABLE_WARNINGS
 
@@ -161,6 +166,23 @@ inline const tg3_material& tg3_default_material() {
 	}();
 
 	return material;
+}
+
+// Copies `ext`'s original extras/extensions JSON text onto `object` as the EXTRAS_USER_VALUE/
+// EXTENSIONS_USER_VALUE string user values (Reader.hpp). The text exists only when the model was
+// parsed with tg3_parse_options::store_original_json; otherwise this does nothing.
+inline void attachExtras(osg::Object* object, const tg3_extras_ext& ext) {
+	if(!object) return;
+
+	if(ext.extras_json.data && ext.extras_json.len) {
+		object->setUserValue(std::string(EXTRAS_USER_VALUE), tg3_to_string(ext.extras_json));
+	}
+
+	if(ext.extensions_json.data && ext.extensions_json.len) {
+		const std::string extensions = tg3_to_string(ext.extensions_json);
+
+		object->setUserValue(std::string(EXTENSIONS_USER_VALUE), extensions);
+	}
 }
 
 }

@@ -193,6 +193,35 @@ rotation, and any animation of the node or its ancestors.
 Python: the loaded graph holds `osgx.LightSource`s; `getLightSet()`/`getIndex()` report where each
 one landed.
 
+## Custom data: `extras` and extensions
+
+The loader keeps each glTF object's `extras` and `extensions` as JSON text, so an application can
+read its own data (or an extension osgx does not implement) from the loaded graph without
+re-opening the file. Each is a `std::string` user value on the object built from it:
+
+| glTF object | OSG object |
+|---|---|
+| the document (top-level `extras`/`extensions`) | the model root |
+| a node | that node's `osg::MatrixTransform` |
+| a `KHR_lights_punctual` light | its `osgx::LightSource` |
+| a material | its `osgx::Material` |
+
+The names are `osgx::gltf::EXTRAS_USER_VALUE` (`"gltf.extras"`) and
+`osgx::gltf::EXTENSIONS_USER_VALUE` (`"gltf.extensions"`, `osgx/gltf/Reader.hpp`); only objects
+that have them get them. The `extensions` object is kept whole, including extensions the loader
+handled itself. The text is tinygltf's re-serialization of the parsed JSON: the same values, but
+numbers are written at full precision (`0.937255` may read back as `0.9372549999999999`).
+
+```cpp
+std::string json;
+
+if(lightSource->getUserValue(osgx::gltf::EXTENSIONS_USER_VALUE, json)) {
+	// parse `json` with any JSON library
+}
+```
+
+The `gltfSkipExtras` reader option turns this off (tinygltf then keeps no JSON text at all).
+
 ## PBR/IBL environment baking
 
 `utils/osgx-environment` turns one HDR equirectangular image into a complete `osgx_environment`

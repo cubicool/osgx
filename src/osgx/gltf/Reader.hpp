@@ -17,6 +17,15 @@ OSGX_ENABLE_WARNINGS
 
 namespace osgx::gltf {
 
+// The loader keeps each glTF object's `extras` and `extensions` as their original JSON text, as
+// std::string user values (osg::Object::getUserValue()) on the object built from it: the model
+// root (document-level), each node's transform, each KHR_lights_punctual LightSource, and each
+// osgx::Material. Only objects that have extras/extensions get the values. The extensions object
+// is kept whole, including extensions the loader itself handled. The "gltfSkipExtras" reader
+// option turns this off.
+inline constexpr const char* EXTRAS_USER_VALUE = "gltf.extras";
+inline constexpr const char* EXTENSIONS_USER_VALUE = "gltf.extensions";
+
 class Reader {
 public:
 	// Two phases for read(): Parsing (tinygltf's own single-pass parse of the glTF document,
