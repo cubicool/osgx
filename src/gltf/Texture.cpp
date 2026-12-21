@@ -432,6 +432,13 @@ osg::Texture2D* TextureLoader::getOrCreateTexture(int textureIndex, bool sRGB) c
 
 	if(!loadedImage) return nullptr;
 
+	// Before creating the texture, which depends on the format. The slot decides, not the file: glTF
+	// defines color textures as sRGB and all others as linear, and most DDS files don't say.
+	// applyFormatAndSampler() does the same for uncompressed images.
+	loadedImage->setInternalTextureFormat(static_cast<GLint>(osgx::compressedFormatFor(
+		static_cast<GLenum>(loadedImage->getInternalTextureFormat()), sRGB
+	)));
+
 	osg::ref_ptr<osg::Texture2D> osgTexture = osgx::makeCompressedTexture2D(loadedImage);
 
 	applyFormatAndSampler(osgTexture, loadedImage, sRGB, texture.sampler);

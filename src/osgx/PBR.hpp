@@ -453,9 +453,15 @@ vec3 osgx_GetShadingNormal(vec3 Ngeom, vec4 tangent, vec3 position, vec2 normalU
 
 	if(!bool(osgx_materialInputs.hasNormalMap)) return Nb;
 
-	// The Khronos reference normalizes in tangent space before applying TBN. Keeping that
-	// normalization here matters when interpolation leaves TBN slightly non-orthonormal.
-	vec3 tangentNormal = normalize(texture(osgx_normalMap, normalUV).rgb * 2.0 - 1.0);
+	// Z is always calculated, never read: BC5 normal maps store only X and Y, and sample as blue = 0,
+	// which would decode to a normal pointing into the surface. The Khronos reference normalizes in
+	// tangent space before applying TBN, which matters when interpolation leaves TBN slightly
+	// non-orthonormal; the calculated Z makes this unit length already.
+	vec3 tangentNormal;
+
+	tangentNormal.xy = texture(osgx_normalMap, normalUV).rg * 2.0 - 1.0;
+	tangentNormal.z = sqrt(max(0.0, 1.0 - dot(tangentNormal.xy, tangentNormal.xy)));
+
 	vec3 T, B;
 
 	// TODO: How much is this conditional hurting us? It might be worth looking into having two

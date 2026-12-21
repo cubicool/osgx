@@ -543,10 +543,15 @@ generic `osgx` does not depend on or duplicate its public shader interface.
   detection (`GL_COMPRESSED_{RGBA,SRGB_ALPHA}_BPTC_UNORM`) lives; `isBPTC()` checks both an
   image's pixel format and internal texture format, since different producers (the `osgdb_dds`
   plugin, the glTF loader) settle those fields differently.
+- `compressedFormatFor(GLenum format, bool sRGB)` — the sRGB or linear variant of a DXT1/3/5 or BC7
+  internal format; any other format is returned unchanged. Set it on the image
+  (`setInternalTextureFormat()`) before `makeCompressedTexture2D()`. The glTF loader does this from
+  the texture's slot: color textures are sRGB, all others linear.
 - `makeCompressedTexture2D(osg::Image* image)` — builds an ordinary `Texture2D`, except for BC7
-  images, which get a `SubloadCallback` that uploads the authored block payload and mip chain
-  directly (`glCompressedTexImage2D`/`glCompressedTexSubImage2D`), since core OSG does not
-  classify BPTC as a compressed internal format on its own. Returns null for a null image.
+  and sRGB DXT1/3/5 images, which get a `SubloadCallback` that uploads the authored block payload
+  and mip chain directly (`glCompressedTexImage2D`/`glCompressedTexSubImage2D`), since core OSG does
+  not classify those as compressed internal formats on its own. No mip levels are generated.
+  Returns null for a null image.
 
 DDS files (including BC7/DX10) load through the ordinary `osgDB` plugin path
 (`osgDB::readImageFile()`), via `osgdb_dds` (`plugins/dds/`, gated behind `OSGX_BUILD_DDS`) — a

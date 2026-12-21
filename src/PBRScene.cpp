@@ -91,8 +91,12 @@ void main() {
 	if(debugMode == 4) { fragColor = vec4(vec3(mat.roughness), alpha); return; }
 	if(debugMode == 5) { fragColor = vec4(vec3(mat.metallic), alpha); return; }
 	if(debugMode == 6) {
-		vec3 raw = texture(osgx_normalMap, vNormalUV).rgb;
-		fragColor = vec4(bool(osgx_materialInputs.hasNormalMap) ? normalize(raw * 2.0 - 1.0) * 0.5 + 0.5 : vec3(1.0), alpha);
+		// Decoded the way osgx_GetShadingNormal() does it.
+		vec3 decoded;
+
+		decoded.xy = texture(osgx_normalMap, vNormalUV).rg * 2.0 - 1.0;
+		decoded.z = sqrt(max(0.0, 1.0 - dot(decoded.xy, decoded.xy)));
+		fragColor = vec4(bool(osgx_materialInputs.hasNormalMap) ? decoded * 0.5 + 0.5 : vec3(1.0), alpha);
 		return;
 	}
 	if(debugMode == 7) {

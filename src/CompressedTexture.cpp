@@ -9,6 +9,10 @@ OSGX_DISABLE_WARNINGS
 
 OSGX_ENABLE_WARNINGS
 
+#ifndef GL_TEXTURE_MAX_LEVEL
+# define GL_TEXTURE_MAX_LEVEL 0x813D
+#endif
+
 #include <algorithm>
 #include <limits>
 
@@ -26,7 +30,41 @@ bool isBPTC(const osg::Image& image) {
 	;
 }
 
+GLenum compressedFormatFor(GLenum format, bool sRGB) {
+	static constexpr GLenum formats[][2] = {
+		{GL_COMPRESSED_RGB_S3TC_DXT1_EXT, GL_COMPRESSED_SRGB_S3TC_DXT1_EXT},
+		{GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT},
+		{GL_COMPRESSED_RGBA_S3TC_DXT3_EXT, GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT},
+		{GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT},
+		{GL_COMPRESSED_RGBA_BPTC_UNORM, GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM}
+	};
+
+	for(const auto& [linear, srgb] : formats) {
+		if(format == linear || format == srgb) return sRGB ? srgb : linear;
+	}
+
+	return format;
+}
+
 namespace {
+
+// Bytes per 4x4 block of the formats OSG can't upload itself; 0 for any other.
+std::size_t blockBytes(GLenum format) {
+	switch(format) {
+		case GL_COMPRESSED_SRGB_S3TC_DXT1_EXT:
+		case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT:
+			return 8;
+
+		case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT:
+		case GL_COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT:
+		case GL_COMPRESSED_RGBA_BPTC_UNORM:
+		case GL_COMPRESSED_SRGB_ALPHA_BPTC_UNORM:
+			return 16;
+
+		default:
+			return 0;
+	}
+}
 
 bool supportsBPTC(const osg::State& state) {
 	return osg::isGLExtensionOrVersionSupported(
@@ -34,7 +72,7 @@ bool supportsBPTC(const osg::State& state) {
 	);
 }
 
-class BC7SubloadCallback: public osg::Texture2D::SubloadCallback {
+class CompressedSubloadCallback: public osg::Texture2D::SubloadCallback {
 public:
 	void load(const osg::Texture2D& texture, osg::State& state) const override {
 		upload(texture, state, false);
@@ -58,17 +96,19 @@ private:
 
 		const GLenum format = static_cast<GLenum>(image->getInternalTextureFormat());
 
-		if(!isBC7(format)) return false;
+		const std::size_t bytesPerBlock = blockBytes(format);
+
+		if(!bytesPerBlock) return false;
 
 		const osg::GLExtensions* extensions = state.get<osg::GLExtensions>();
 
 		if(
-			!supportsBPTC(state) ||
+			!(isBC7(format) ? supportsBPTC(state) : extensions->isTextureCompressionS3TCSupported) ||
 			!extensions->isCompressedTexImage2DSupported() ||
 			!extensions->isCompressedTexSubImage2DSupported()
 		) {
-			OSG_WARN << "osgx::makeCompressedTexture2D: BPTC is unavailable in the current GL context"
-				<< std::endl;
+			OSG_WARN << "osgx::makeCompressedTexture2D: " << (isBC7(format) ? "BPTC" : "S3TC")
+				<< " is unavailable in the current GL context" << std::endl;
 			return false;
 		}
 
@@ -79,14 +119,17 @@ private:
 
 		if(width <= 0 || height <= 0) return false;
 
+		// Without this, an image whose mip chain stops before 1x1 is incomplete, and samples as black.
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, static_cast<GLint>(levels) - 1);
+
 		for(unsigned int level = 0; level < levels; level++) {
 			const std::size_t blockWidth = static_cast<std::size_t>((width + 3) / 4);
 			const std::size_t blockHeight = static_cast<std::size_t>((height + 3) / 4);
-			const std::size_t bytes = blockWidth * blockHeight * 16;
+			const std::size_t bytes = blockWidth * blockHeight * bytesPerBlock;
 			const std::size_t offset = image->getMipmapOffset(level);
 
 			if(bytes > static_cast<std::size_t>(std::numeric_limits<GLsizei>::max()) || offset != expectedOffset) {
-				OSG_WARN << "osgx::makeCompressedTexture2D: invalid BC7 mip chain" << std::endl;
+				OSG_WARN << "osgx::makeCompressedTexture2D: invalid mip chain" << std::endl;
 
 				return false;
 			}
@@ -131,12 +174,12 @@ osg::ref_ptr<osg::Texture2D> makeCompressedTexture2D(osg::Image* image) {
 	auto texture = make_ref<osg::Texture2D>(image);
 	const GLenum format = static_cast<GLenum>(image->getInternalTextureFormat());
 
-	if(isBC7(format)) {
+	if(blockBytes(format)) {
 		texture->setInternalFormat(static_cast<GLint>(format));
 		texture->setTextureSize(image->s(), image->t());
 		texture->setNumMipmapLevels(image->getNumMipmapLevels());
 		texture->setUseHardwareMipMapGeneration(false);
-		texture->setSubloadCallback(new BC7SubloadCallback);
+		texture->setSubloadCallback(new CompressedSubloadCallback);
 	}
 
 	return texture;
