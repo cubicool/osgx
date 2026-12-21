@@ -186,17 +186,17 @@ class CameraSpanVisitor: public osg::NodeVisitor {
 public:
 	CameraSpanVisitor(osg::Camera::DrawCallback* enter, osg::Camera::DrawCallback* leave):
 	osg::NodeVisitor(osg::NodeVisitor::TRAVERSE_ALL_CHILDREN),
-	_enter(enter),
-	_leave(leave) {}
+	_enterCallback(enter),
+	_leaveCallback(leave) {}
 
 	void apply(osg::Camera& camera) override {
-		installCameraSpans(&camera, _enter, _leave);
+		installCameraSpans(&camera, _enterCallback, _leaveCallback);
 		traverse(camera);
 	}
 
 private:
-	osg::Camera::DrawCallback* _enter;
-	osg::Camera::DrawCallback* _leave;
+	osg::Camera::DrawCallback* _enterCallback;
+	osg::Camera::DrawCallback* _leaveCallback;
 };
 
 unsigned int frameNumber(const osg::NodeVisitor& nv) {

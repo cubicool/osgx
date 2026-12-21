@@ -103,6 +103,21 @@ else()
 		osgWidget
 		osgAnimation
 	)
+
+	# A GLCORE OSG's installed <osg/GL> includes <GL/glcorearb.h>. On Linux that is a system
+	# header, but Windows has none: it comes from elsewhere (e.g. vcpkg's opengl-registry), and
+	# FindOpenSceneGraph doesn't pass that location on. Same workaround as OpenSceneGraph.py's;
+	# remove once OSG's own package config carries the GL include directory.
+	if(WIN32 AND EXISTS "${OSG_INCLUDE_DIR}/osg/GL")
+		file(STRINGS "${OSG_INCLUDE_DIR}/osg/GL" OSGX_OSG_GL_INCLUDES_GLCORE
+			REGEX "^#include <GL/glcorearb\\.h>"
+		)
+
+		if(OSGX_OSG_GL_INCLUDES_GLCORE)
+			find_path(OSGX_GLCORE_INCLUDE_DIR NAMES GL/glcorearb.h REQUIRED)
+			include_directories("${OSGX_GLCORE_INCLUDE_DIR}")
+		endif()
+	endif()
 endif()
 find_package(OpenGL REQUIRED)
 

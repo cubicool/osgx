@@ -596,7 +596,7 @@ int main(int argc, char** argv) {
 		);
 
 		// auto hdrImage = osgDB::readRefImageFile(std::string(hdrPath));
-		auto hdrImage = osgDB::readRefImageFile(hdrImagePath.c_str());
+		auto hdrImage = osgDB::readRefImageFile(hdrImagePath.string());
 
 		if(!hdrImage) {
 			std::cerr << "osgx-ibl: failed to load HDR image " << hdrPath << std::endl;
