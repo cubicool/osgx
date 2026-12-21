@@ -56,6 +56,32 @@ def test_load_converts_y_up_to_z_up(tmp_path):
 	assert camera.zNear == 0.1
 	assert camera.zFar == 100.0
 
+def test_load_translation_and_rotation(tmp_path):
+	# 90 degrees about glTF's +Y turns the default -Z view to -X, which is -X in OSG too.
+	h = math.sqrt(0.5)
+	node = {"camera": 0, "translation": [0, 1, 5], "rotation": [0, h, 0, h]}
+	camera = osgx.gltf.loadCamera(write_gltf(tmp_path / "trs.gltf", node, PERSPECTIVE))
+
+	assert camera is not None
+	assert_vec_close(camera.viewpoint.eye, osg.Vec3d(0, -5, 1))
+	assert_vec_close(camera.viewpoint.center, osg.Vec3d(-1, -5, 1))
+	assert_vec_close(camera.viewpoint.up, osg.Vec3d(0, 0, 1))
+
+	# The same pose as a matrix (camera-to-world, column-major).
+	node = {"camera": 0, "matrix": [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 5, 1]}
+	other = osgx.gltf.loadCamera(write_gltf(tmp_path / "matrix.gltf", node, PERSPECTIVE))
+
+	assert other is not None
+	assert_matrix_close(camera.getViewMatrix(), other.getViewMatrix())
+
+def test_load_without_aspect_ratio(tmp_path):
+	perspective = {"type": "perspective", "perspective": {"yfov": 0.7, "znear": 0.1, "zfar": 10.0}}
+	node = {"camera": 0, "matrix": IDENTITY_AT_0_1_5}
+	camera = osgx.gltf.loadCamera(write_gltf(tmp_path / "camera.gltf", node, perspective))
+
+	assert camera is not None
+	assert camera.aspectRatio == 1.0
+
 def test_save_then_load_round_trip(tmp_path):
 	viewpoint = osgx.Viewpoint(osg.Vec3d(3.25, -8.5, 2.125), osg.Vec3d(0.5, 0.25, 1.0), osg.Vec3d(0, 0, 1))
 	camera = osgx.gltf.Camera(viewpoint, 37.5, 16.0 / 9.0, 0.05, 500.0)
@@ -92,8 +118,6 @@ def test_saved_file_is_plain_gltf(tmp_path):
 	assert document["cameras"][0]["perspective"]["yfov"] == pytest.approx(math.radians(40.0), abs=1e-15)
 
 @pytest.mark.parametrize("node, camera", (
-	# TRS node instead of a matrix.
-	({"camera": 0, "translation": [0, 1, 5]}, PERSPECTIVE),
 	# No camera node at all.
 	({"matrix": IDENTITY_AT_0_1_5}, PERSPECTIVE),
 	# Orthographic.

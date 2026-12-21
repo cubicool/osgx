@@ -17,7 +17,6 @@ set(OSGX_EXAMPLES
 	"notifyfilter"
 	"picking"
 	"pixel-text"
-	"platform"
 	"profiling"
 	"shaderclock"
 	"shadow"
@@ -26,6 +25,12 @@ set(OSGX_EXAMPLES
 	"viewer"
 	"visitor"
 )
+
+# osgx::platform (window/monitor control) is only compiled into libosgx with OSGX_WITH_PLATFORM,
+# which is currently Linux-only; without it this example can't link.
+if(OSGX_WITH_PLATFORM)
+	list(APPEND OSGX_EXAMPLES "platform")
+endif()
 
 # TEMPORARY: osgx-pbotexture.cpp is being tried against a real WebM decode via mbew, sourced
 # directly from an unvendored ~/dev/mbew checkout (not ext/, not a submodule) to see whether it's

@@ -158,10 +158,13 @@ osgx::resolveShaderLibs(osgx::SKINNING_HOOK_LINEAR_BLEND))}}}`. Python: `osgx.PB
 
 - `loadCamera(path)` - reads a `.gltf`/`.glb` in the Khronos glTF-Sample-Viewer camera export
   format: the first node with a `camera`, placed by a 4x4 `matrix` (camera-to-world; column 1 =
-  up, column 2 = -forward, column 3 = eye), referencing a `perspective` camera with `yfov`,
-  `aspectRatio`, `znear` and a finite `zfar`. TRS nodes, orthographic cameras, and an omitted
-  aspect ratio or zfar are rejected. Returns `nullopt` on failure.
-- `saveCamera(path, camera)` - writes a minimal `.gltf` in that format, 17 significant digits.
+  up, column 2 = -forward, column 3 = eye) or by `translation` and `rotation` (what newer versions
+  of that viewer write), referencing a `perspective` camera with `yfov`, `znear` and a finite
+  `zfar`. An omitted `aspectRatio` (newer exports again; glTF defines it as "use the viewport's")
+  leaves `Camera::aspectRatio` at 1. Orthographic cameras and an omitted zfar are rejected. Returns
+  `nullopt` on failure.
+- `saveCamera(path, camera)` - writes a minimal `.gltf` in that format, with a `matrix` and an
+  `aspectRatio`, 17 significant digits.
 - A glTF camera stores no focus distance: a loaded `viewpoint.center` is one unit ahead of the
   eye. Before `setHomePosition()` on an orbit-style manipulator, move it with
   `viewpoint.withPivot(point)` (e.g. the model's bound center).

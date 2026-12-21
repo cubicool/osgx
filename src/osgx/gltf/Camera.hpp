@@ -18,9 +18,13 @@ namespace osgx::gltf {
 //
 // The file format is the Khronos glTF-Sample-Viewer's camera export: the first node with a
 // `camera`, placed by a 4x4 `matrix` (camera-to-world: column 1 = up, column 2 = -forward,
-// column 3 = eye), referencing a `perspective` camera with `yfov`, `aspectRatio`, `znear` and a
-// finite `zfar`. TRS nodes, orthographic cameras, and an omitted aspect ratio or zfar are
-// rejected.
+// column 3 = eye) or by `translation` and `rotation` (what newer versions of that viewer write),
+// referencing a `perspective` camera with `yfov`, `znear` and a finite `zfar`. Orthographic
+// cameras and an omitted zfar are rejected.
+//
+// Newer exports also omit `aspectRatio`, which glTF defines as "use the viewport's": `aspectRatio`
+// is then left at 1. Set it from the camera's osg::Viewport if the window is already open; osgViewer
+// only fits the projection to the window's shape at the moment it opens one.
 //
 // A glTF camera has no focus distance, so `viewpoint.center` is one unit in front of the eye; use
 // Viewpoint::withPivot() before handing it to an orbit-style manipulator.

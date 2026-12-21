@@ -5,7 +5,9 @@
 OSGX_DISABLE_WARNINGS
 
 #include <osg/Math>
+#include <osg/Matrixd>
 #include <osg/Notify>
+#include <osg/Quat>
 #include <osg/io_utils>
 #include <osg/Vec3d>
 
@@ -78,12 +80,6 @@ std::optional<Camera> loadCamera(const std::string& path) {
 		return std::nullopt;
 	}
 
-	if(!node->has_matrix) {
-		OSG_WARN << "osgx::gltf::loadCamera: the camera node needs a 4x4 matrix: " << path << std::endl;
-
-		return std::nullopt;
-	}
-
 	const auto cameraIndex = static_cast<std::uint32_t>(node->camera);
 
 	if(cameraIndex >= document->cameras_count) {
@@ -96,17 +92,32 @@ std::optional<Camera> loadCamera(const std::string& path) {
 
 	if(
 		perspective.yfov <= 0.0 ||
-		perspective.aspect_ratio <= 0.0 ||
+		perspective.aspect_ratio < 0.0 ||
 		perspective.znear <= 0.0 ||
 		perspective.zfar <= perspective.znear
 	) {
 		OSG_WARN << "osgx::gltf::loadCamera: unsupported projection (needs a perspective camera "
-			"with yfov, aspectRatio, znear and a finite zfar): " << path << std::endl;
+			"with yfov, znear and a finite zfar): " << path << std::endl;
 
 		return std::nullopt;
 	}
 
-	const auto& m = node->matrix;
+	// tinygltf fills in the translation/rotation/scale defaults, so has_matrix is what tells the two
+	// forms apart. Scale doesn't matter to a camera, and normalizing below removes a matrix's.
+	osg::Matrixd matrix;
+
+	if(node->has_matrix) matrix.set(node->matrix);
+	else {
+		matrix.makeRotate(osg::Quat(
+			node->rotation[0],
+			node->rotation[1],
+			node->rotation[2],
+			node->rotation[3]
+		));
+		matrix.setTrans(node->translation[0], node->translation[1], node->translation[2]);
+	}
+
+	const double* m = matrix.ptr();
 
 	osg::Vec3d eye = toZUp(m[12], m[13], m[14]);
 	osg::Vec3d forward = toZUp(-m[8], -m[9], -m[10]);
@@ -122,7 +133,10 @@ std::optional<Camera> loadCamera(const std::string& path) {
 
 	camera.viewpoint = {eye, eye + forward, up};
 	camera.fovy = osg::RadiansToDegrees(perspective.yfov);
-	camera.aspectRatio = perspective.aspect_ratio;
+
+	// Optional in glTF (0 here if omitted): keep Camera's default then.
+	if(perspective.aspect_ratio > 0.0) camera.aspectRatio = perspective.aspect_ratio;
+
 	camera.zNear = perspective.znear;
 	camera.zFar = perspective.zfar;
 

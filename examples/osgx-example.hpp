@@ -16,6 +16,10 @@
 //                     without ImGui: Profiler::reportWaterfall() on stdout once the run ends;
 //                     headless renders PROFILE_FRAMES frames unless --headless-frames is given
 //                     (the profile averages over 60 frames, and the first ones are warm-up).
+//   -O "OPTION ..."   OSG's own option string for the file plugins, separated by spaces, e.g.
+//                     -O "gltfSkipAnimation dds_flip". Files read without explicit osgDB::Options
+//                     get it by default; an example with options of its own combines them through
+//                     readOptions(). OSG's -l and -e (load a plugin) are read along with it.
 //
 // Usage:
 //
@@ -41,6 +45,8 @@
 OSGX_DISABLE_WARNINGS
 
 #include <osg/ArgumentParser>
+#include <osgDB/Options>
+#include <osgDB/Registry>
 #include <osgGA/CameraManipulator>
 #include <osgViewer/Viewer>
 
@@ -120,6 +126,10 @@ inline Options readArguments(osg::ArgumentParser& args) {
 	usage->addCommandLineOption("--camera-center <X,Y,Z>", "Initial camera look-at center");
 	usage->addCommandLineOption("--camera-up <X,Y,Z>", "Initial camera up vector");
 
+	// Here, rather than leaving it to osgViewer::Viewer(args): not every example passes its
+	// arguments to the viewer, and some read their files before creating one.
+	osgDB::readCommandLine(args);
+
 	Options options;
 
 	const bool framesGiven = hasOption(args, "--headless-frames");
@@ -134,6 +144,18 @@ inline Options readArguments(osg::ArgumentParser& args) {
 	options.cameraUp = readVec3(args, "--camera-up");
 
 	if(options.profile && !framesGiven) options.headless.frames = PROFILE_FRAMES;
+
+	return options;
+}
+
+// The options given with -O plus `extra` (separated by spaces), for an example that always needs
+// some of its own. A copy: the global options are left alone.
+inline osg::ref_ptr<osgDB::Options> readOptions(const std::string& extra) {
+	const auto* global = osgDB::Registry::instance()->getOptions();
+
+	osg::ref_ptr<osgDB::Options> options = global ? global->cloneOptions() : new osgDB::Options();
+
+	options->setOptionString(extra + " " + options->getOptionString());
 
 	return options;
 }

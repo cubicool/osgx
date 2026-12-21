@@ -889,8 +889,8 @@ void bind_gltf(py::module_& m_gltf) {
 		&osgx::gltf::loadCamera,
 		"path"_a,
 		"Reads a camera from a .gltf/.glb: the first node with a `camera`, placed by a `matrix` "
-		"(TRS nodes are rejected), referencing a perspective camera with yfov, aspectRatio, znear "
-		"and a finite zfar. Returns None (and logs) otherwise."
+		"or by translation and rotation, referencing a perspective camera with yfov, znear and a "
+		"finite zfar (aspectRatio stays 1 if omitted). Returns None (and logs) otherwise."
 	);
 
 	m_gltf.def(

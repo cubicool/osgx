@@ -323,12 +323,17 @@ int main(int argc, char** argv) {
 
 	const auto modelPath = findModelFile(args[1]);
 	osg::ref_ptr<osg::Node> model;
-	osg::ref_ptr<osgDB::Options> modelReadOptions;
 
-	if(!animation) {
-		modelReadOptions = new osgDB::Options();
-		modelReadOptions->setOptionString("gltfSkipAnimation gltfSkipSkinning");
-	}
+	// Viewer(args) above has read OSG's own -O "OPTION ..." into the global options; start from
+	// those (a copy, so the skips below only affect the model).
+	const auto* globalOptions = osgDB::Registry::instance()->getOptions();
+	osg::ref_ptr<osgDB::Options> modelReadOptions =
+		globalOptions ? globalOptions->cloneOptions() : new osgDB::Options()
+	;
+
+	if(!animation) modelReadOptions->setOptionString(
+		"gltfSkipAnimation gltfSkipSkinning " + modelReadOptions->getOptionString()
+	);
 
 	if(!modelPath.empty()) model = osgDB::readRefNodeFile(
 		modelPath.string(),
@@ -451,6 +456,13 @@ int main(int argc, char** argv) {
 		auto exported = osgx::gltf::loadCamera(cameraPath);
 
 		if(!exported) return 1;
+
+		// With --window, Viewer(args) has already opened the window and fitted the projection to
+		// its shape, which setting a new projection undoes. Without it there's no viewport yet, and
+		// OSG fits this one when it opens the window.
+		if(const auto* viewport = viewer.getCamera()->getViewport()) {
+			exported->aspectRatio = viewport->aspectRatio();
+		}
 
 		viewer.getCamera()->setViewMatrix(exported->getViewMatrix());
 		viewer.getCamera()->setProjectionMatrix(exported->getProjectionMatrix());
