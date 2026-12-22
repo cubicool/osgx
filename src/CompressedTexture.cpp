@@ -107,8 +107,11 @@ private:
 			!extensions->isCompressedTexImage2DSupported() ||
 			!extensions->isCompressedTexSubImage2DSupported()
 		) {
-			OSG_WARN << "osgx::makeCompressedTexture2D: " << (isBC7(format) ? "BPTC" : "S3TC")
-				<< " is unavailable in the current GL context" << std::endl;
+			OSG_WARN
+				<< "osgx::makeCompressedTexture2D: " << (isBC7(format) ? "BPTC" : "S3TC")
+				<< " is unavailable in the current GL context" << std::endl
+			;
+
 			return false;
 		}
 

@@ -1,7 +1,9 @@
 /*
  * Vendored from OpenSceneGraph's ReaderWriterDDS.cpp (commit
  * 75f77dec6477d460405eb5ceaab5bbb24ef1f33d), with the DX10 BC7 read path
- * and its 4x4, 16-byte block-size accounting added locally.
+ * and its 4x4, 16-byte block-size accounting added locally. ReadDDSFile() also
+ * sets the image origin to match the row order it returns, and no longer
+ * flips BC5 (which Image::flipVertical() scrambles).
  */
 /**********************************************************************
 *
@@ -1094,15 +1096,21 @@ osg::Image* ReadDDSFile(std::istream& _istream, bool flipDDSRead)
 
     if (mipmap_offsets.size()>0) osgImage->setMipmapLevels(mipmap_offsets);
 
+    // DDS stores the top row first. The origin says which row comes first in the returned image,
+    // so it only becomes BOTTOM_LEFT when the image really was flipped (upstream OSG sets
+    // BOTTOM_LEFT whenever dds_flip is given, and otherwise leaves osg::Image's BOTTOM_LEFT default).
+    osgImage->setOrigin(osg::Image::TOP_LEFT);
+
     if (flipDDSRead) {
-        osgImage->setOrigin(osg::Image::BOTTOM_LEFT);
-        if (isBPTC) {
-            OSG_WARN << "ReadDDSFile warning: Vertical flip is not supported for BC7." << std::endl;
+        if (isBPTC || (osgImage->isCompressed() && !isDXTC)) {
+            // Image::flipVertical() only knows the DXT1/3/5 block layouts; it would scramble BC5/BC7 blocks
+            OSG_WARN << "ReadDDSFile warning: Vertical flip is not supported for this compressed format; left unflipped." << std::endl;
         }
         else if (!isDXTC || ((s>4 && s%4==0 && t>4 && t%4==0) || s<=4)) // Flip may crash (access violation) or fail for non %4 dimensions (except for s<4). Tested with revision trunk 2013-02-22.
         {
             OSG_INFO<<"Flipping dds on load"<<std::endl;
             osgImage->flipVertical();
+            osgImage->setOrigin(osg::Image::BOTTOM_LEFT);
         }
         else
         {

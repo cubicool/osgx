@@ -155,6 +155,28 @@ bool stripPNGColorMetadata(
 	return false;
 }
 
+// glTF puts v=0 at the TOP of the image, and texture coordinate 0 samples the first row of the
+// image, so every image has to have its top row first. Image::getOrigin() says which row comes
+// first: OSG's PNG/JPEG plugins return the bottom row first (BOTTOM_LEFT), while osgx's DDS plugin
+// returns the rows as stored, top first (TOP_LEFT). Only BOTTOM_LEFT images are flipped, and they
+// are marked TOP_LEFT afterwards, so calling this twice on one image is harmless.
+void putTopRowFirst(osg::Image& image, const std::string& name) {
+	if(image.getOrigin() == osg::Image::TOP_LEFT) return;
+
+	// Image::flipVertical() only understands the older DXT block layouts; on BPTC data it falls
+	// back to flipping whole rows of blocks, which corrupts them rather than reorienting them.
+	if(isBPTC(image)) {
+		OSG_WARN << "osgx::gltf: BPTC texture '" << name
+			<< "' has its bottom row first, and BPTC blocks cannot be flipped; it will appear upside down"
+			<< std::endl;
+
+		return;
+	}
+
+	image.flipVertical();
+	image.setOrigin(osg::Image::TOP_LEFT);
+}
+
 osg::Image* decodeCompressedImage(
 	const unsigned char* bytes,
 	std::size_t size,
@@ -199,18 +221,7 @@ osg::Image* decodeCompressedImage(
 		image = result.getImage();
 	}
 
-	// glTF's UV convention puts v=0 at the TOP of the image, opposite OpenGL's native texture
-	// row order. Image::flipVertical() only understands the older DXT block layouts - calling it
-	// on BPTC data falls through to its byte-level fallback flip, which corrupts the blocks rather
-	// than reorienting them - so BPTC textures are left as authored and must already match glTF's
-	// V convention (verify against the non-BPTC textures in the same asset if a mesh looks wrong).
-	if(image && isBPTC(*image)) {
-		OSG_WARN << "osgx::gltf: BPTC texture '" << image->getFileName()
-			<< "' left unflipped (BPTC blocks cannot be vertically flipped); if it was not "
-			<< "pre-flipped by its authoring tool, it will not match glTF's V convention"
-			<< std::endl;
-	}
-	else if(image) image->flipVertical();
+	if(image) putTopRowFirst(*image, image->getFileName());
 
 	return image.release();
 }
@@ -256,7 +267,6 @@ osg::Image* TextureLoader::loadRawImage(int textureIndex) const {
 
 	const tg3_image& source = _model.images[static_cast<std::uint32_t>(texture.source)];
 	osg::ref_ptr<osg::Image> image;
-	bool imageAlreadyFlipped = false;
 
 	// Deliberately never consumes source.image (tinygltf's own decoded-pixel-data field), even
 	// though tg3_image declares it. OSG's own image ReaderWriter plugins are the one and only
@@ -328,7 +338,6 @@ osg::Image* TextureLoader::loadRawImage(int textureIndex) const {
 				image = decodeCompressedImage(
 					reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(), "png", _readOptions
 				);
-				imageAlreadyFlipped = image.valid();
 
 				// decodeCompressedImage() reads via the PNG plugin's istream overload, which
 				// (unlike its filename overload - see ReaderWriterPNG::readImage(const
@@ -342,16 +351,8 @@ osg::Image* TextureLoader::loadRawImage(int textureIndex) const {
 
 		else image = osgDB::readImageFile(path, _readOptions);
 
-		if(image && !imageAlreadyFlipped) {
-			// See the embedded-image decode path above for why BPTC textures are left unflipped.
-			if(isBPTC(*image)) {
-				OSG_WARN << "osgx::gltf: BPTC texture '" << path
-					<< "' left unflipped (BPTC blocks cannot be vertically flipped); if it was "
-					<< "not pre-flipped by its authoring tool, it will not match glTF's V convention"
-					<< std::endl;
-			}
-			else image->flipVertical();
-		}
+		// Already done for images that went through decodeCompressedImage(); repeating it is harmless.
+		if(image) putTopRowFirst(*image, path);
 	}
 
 	return image.release();

@@ -490,9 +490,8 @@ int main(int argc, char** argv) {
 
 	const auto modelPath = findModelFile(args[1]);
 	osg::ref_ptr<osg::Node> model;
-	const auto modelReadOptions = example::readOptions("gltfSkipAnimation gltfSkipSkinning");
 
-	if(!modelPath.empty()) model = osgDB::readRefNodeFile(modelPath.string(), modelReadOptions);
+	if(!modelPath.empty()) model = osgDB::readRefNodeFile(modelPath.string());
 
 	if(!model) {
 		std::cerr << "Failed to load: " << args[1] << std::endl;
