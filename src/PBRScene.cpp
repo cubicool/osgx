@@ -72,7 +72,7 @@ void main() {
 	vec3 N = osgx_GetShadingNormal(vNGeom, vTangent, vPosition, vNormalUV);
 
 #ifdef OSGX_PBR_DIAGNOSTICS
-	if(disableNormalMap != 0) N = normalize(vNGeom);
+	if(disableNormalMap != 0) N = gl_FrontFacing ? normalize(vNGeom) : -normalize(vNGeom);
 #endif
 	vec3 V = normalize(-vPosition);
 	osgx_Material mat = osgx_GetMaterial(vBaseColorUV, vOrmUV, vColor);

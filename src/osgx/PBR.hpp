@@ -291,7 +291,13 @@ void main() {
 	vOrmUV = osg_MultiTexCoord2;
 	vEmissiveUV = osg_MultiTexCoord3;
 	vNGeom = normalize(osg_NormalMatrix * skinned.normal);
-	vTangent = vec4(osg_NormalMatrix * skinned.tangent, osg_Tangent.w);
+
+	// The bitangent is rebuilt later as cross(N, T) * w. A mirroring model-view (negative
+	// determinant: a glTF node with a negative scale, or a reflection camera) reverses that cross
+	// product, so w takes the model-view's sign too.
+	float mirror = determinant(mat3(osg_ModelViewMatrix)) < 0.0 ? -1.0 : 1.0;
+
+	vTangent = vec4(osg_NormalMatrix * skinned.tangent, osg_Tangent.w * mirror);
 
 	gl_Position = osg_ModelViewProjectionMatrix * skinned.position;
 }
@@ -445,10 +451,11 @@ float osgx_GetAlpha(vec2 baseColorUV, float vertexAlpha) {
 // absent (DamagedHelmet, MetalRoughSpheres, Fox in glTF-Sample-Models all ship without one); an
 // unbound osg_Tangent attribute reads OpenGL's default (0,0,0,1), and normalizing that zero vector
 // produces NaN, so the degenerate check here isn't optional. Returns normalize(Ngeom) unchanged
-// when the material has no normal map. FRAGMENT-ONLY (dFdx/dFdy). Requires MATERIAL_INPUTS
-// already in scope.
+// when the material has no normal map. On a back face (only drawn when culling is off, e.g. a glTF
+// doubleSided material) the result is reversed, so it faces the viewer. FRAGMENT-ONLY (dFdx/dFdy,
+// gl_FrontFacing). Requires MATERIAL_INPUTS already in scope.
 inline constexpr const char* GET_SHADING_NORMAL = R"GLSL(
-vec3 osgx_GetShadingNormal(vec3 Ngeom, vec4 tangent, vec3 position, vec2 normalUV) {
+vec3 osgx_GetFrontShadingNormal(vec3 Ngeom, vec4 tangent, vec3 position, vec2 normalUV) {
 	vec3 Nb = normalize(Ngeom);
 
 	if(!bool(osgx_materialInputs.hasNormalMap)) return Nb;
@@ -510,6 +517,15 @@ vec3 osgx_GetShadingNormal(vec3 Ngeom, vec4 tangent, vec3 position, vec2 normalU
 	mat3 TBN = mat3(T, B, Nb);
 
 	return normalize(TBN * tangentNormal);
+}
+
+// glTF 2.0, "Double Sided": back faces are lit with reversed normals. Khronos' reference viewer
+// reverses the normal, tangent and bitangent together, which reverses the shading normal built
+// from them. gl_FrontFacing follows glFrontFace, so mirrored nodes (osg::FrontFace) are handled too.
+vec3 osgx_GetShadingNormal(vec3 Ngeom, vec4 tangent, vec3 position, vec2 normalUV) {
+	vec3 N = osgx_GetFrontShadingNormal(Ngeom, tangent, position, normalUV);
+
+	return gl_FrontFacing ? N : -N;
 }
 )GLSL";
 

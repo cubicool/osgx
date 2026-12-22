@@ -522,7 +522,7 @@ void MaterialBuilder::applyMaterial(
 	// StateSet inheritance already lets a more-specific child win). The
 	// matching back-face normal flip belongs in whatever fragment shader
 	// consumes this geometry (gl_FrontFacing-based) - not this loader's
-	// concern, since the loader doesn't ship its own PBR shader.
+	// concern; osgx's own shaders get it from osgx_GetShadingNormal() (PBR.hpp).
 	if(mat.double_sided) {
 		geom->getOrCreateStateSet()->setMode(GL_CULL_FACE, osg::StateAttribute::OFF);
 	}

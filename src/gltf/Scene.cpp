@@ -21,6 +21,7 @@ OSGX_ENABLE_WARNINGS
 OSGX_DISABLE_WARNINGS
 
 #include <osg/CullFace>
+#include <osg/FrontFace>
 #include <osg/MatrixTransform>
 #include <osg/observer_ptr>
 #include <osg/ref_ptr>
@@ -34,6 +35,19 @@ OSGX_ENABLE_WARNINGS
 #include <vector>
 
 namespace osgx::gltf::detail {
+
+namespace {
+
+// The determinant of a matrix's upper-left 3x3 (its linear part); negative means it mirrors
+double determinant3x3(const osg::Matrixd& m) {
+	return
+		m(0, 0) * (m(1, 1) * m(2, 2) - m(1, 2) * m(2, 1)) -
+		m(0, 1) * (m(1, 0) * m(2, 2) - m(1, 2) * m(2, 0)) +
+		m(0, 2) * (m(1, 0) * m(2, 1) - m(1, 1) * m(2, 0))
+	;
+}
+
+}
 
 class SceneBuilder {
 public:
@@ -123,7 +137,9 @@ private:
 	std::uint64_t _nodesBuilt = 0;
 	std::size_t _lightCount = 0;
 
-	osg::Node* _createNode(int nodeIdx, unsigned depth = 0) {
+	// `mirrored` says whether the parent's global transform (from the glTF scene root) has a
+	// negative determinant.
+	osg::Node* _createNode(int nodeIdx, unsigned depth = 0, bool mirrored = false) {
 		if(nodeIdx < 0 || static_cast<std::uint32_t>(nodeIdx) >= _model.nodes_count) return nullptr;
 
 		const std::uint32_t nodeIndex = static_cast<std::uint32_t>(nodeIdx);
@@ -181,6 +197,24 @@ private:
 
 		_nodeTransforms[nodeIndex] = transform;
 
+		// glTF 2.0, "Instantiation": the determinant of a node's global transform decides the winding
+		// of its triangles; positive means counter-clockwise, negative clockwise. A node whose own
+		// matrix mirrors flips that for itself and everything below it, so it gets the FrontFace that
+		// matches its new global sign (two mirrors cancel out). Mesh data stays shared between
+		// mirrored and unmirrored instances. Checked once here, so animating a scale through zero
+		// would not be followed.
+		if(determinant3x3(transform->getMatrix()) < 0.0) {
+			mirrored = !mirrored;
+
+			transform->getOrCreateStateSet()->setAttribute(new osg::FrontFace(mirrored ?
+				osg::FrontFace::CLOCKWISE :
+				osg::FrontFace::COUNTER_CLOCKWISE
+			));
+
+			GLTF_NOTIFY(depth) << "node '" << nodeName << "' mirrors; "
+				<< (mirrored ? "clockwise" : "counter-clockwise") << " faces are front" << std::endl;
+		}
+
 		attachExtras(transform, node.ext);
 
 		if(node.skin >= 0) {
@@ -209,7 +243,7 @@ private:
 		}
 
 		for(std::uint32_t childSlot = 0; childSlot < node.children_count; childSlot++) {
-			if(osg::Node* child = _createNode(node.children[childSlot], depth + 1)) {
+			if(osg::Node* child = _createNode(node.children[childSlot], depth + 1, mirrored)) {
 				transform->addChild(child);
 			}
 		}
